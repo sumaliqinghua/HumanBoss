@@ -4,7 +4,7 @@ import type { ArtifactSnapshot } from "./artifact-service.js";
 import { ArtifactService } from "./artifact-service.js";
 
 const mkdirAsync = promisify(mkdir);
-const WATCHED_FILES = new Set(["PRD.md", "plan.md", "assumptions.md", "review.md"]);
+const WATCHED_FILES = new Set(["PRD.md", "plan.json", "assumptions.md", "review.md"]);
 
 export interface ArtifactWatchServiceOptions {
   artifacts: ArtifactService;
