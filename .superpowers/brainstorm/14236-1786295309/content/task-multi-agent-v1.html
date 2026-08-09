@@ -1,0 +1,320 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HumanBoss 低保真原型 — Task / Workspace / Agent</title>
+  <style>
+    :root {
+      --bg: #f5f5f3;
+      --panel: #ffffff;
+      --line: #d8d8d3;
+      --ink: #22221f;
+      --muted: #73736d;
+      --soft: #ecece8;
+      --dark: #282825;
+      --green: #377a52;
+      --amber: #956b18;
+      --red: #a7473f;
+      --blue: #3d6488;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 13px/1.45 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: var(--ink); background: var(--bg); }
+    button { font: inherit; }
+    .app { min-height: 100vh; display: grid; grid-template-rows: 48px 1fr; }
+    .topbar { display: flex; align-items: center; gap: 6px; padding: 0 14px; background: var(--dark); color: white; }
+    .brand { font-weight: 700; margin-right: 14px; }
+    .project-tab { padding: 8px 12px; border-radius: 6px; color: #cfcfca; }
+    .project-tab.active { color: white; background: #464642; }
+    .top-spacer { flex: 1; }
+    .top-action { padding: 6px 10px; border: 1px solid #5d5d58; border-radius: 6px; color: #e8e8e3; }
+    .shell { display: grid; grid-template-columns: 220px 1fr; min-height: 0; }
+    .sidebar { border-right: 1px solid var(--line); background: #efefec; padding: 14px 10px; }
+    .side-title { margin: 12px 8px 6px; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+    .nav-item { display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 6px; margin: 2px 0; }
+    .nav-item.active { background: white; box-shadow: 0 0 0 1px var(--line); }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #aaa; }
+    .dot.run { background: var(--green); }
+    .nav-meta { margin-left: auto; color: var(--muted); font-size: 11px; }
+    .main { padding: 18px 22px 90px; overflow: auto; }
+    .page-head { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 16px; }
+    h1 { margin: 0; font-size: 22px; }
+    .sub { color: var(--muted); margin-top: 3px; }
+    .page-actions { margin-left: auto; display: flex; gap: 8px; }
+    .btn { border: 1px solid var(--line); background: white; padding: 7px 11px; border-radius: 6px; }
+    .btn.primary { color: white; background: var(--dark); border-color: var(--dark); }
+    .view-tabs { display: flex; gap: 2px; padding: 3px; background: var(--soft); border-radius: 7px; }
+    .view-tab { padding: 5px 9px; border-radius: 5px; color: var(--muted); }
+    .view-tab.active { background: white; color: var(--ink); box-shadow: 0 1px 2px #0001; }
+    .summary { display: grid; grid-template-columns: repeat(4, minmax(120px, 1fr)); gap: 10px; margin-bottom: 14px; }
+    .summary-card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+    .summary-card strong { display: block; font-size: 20px; }
+    .summary-card span { color: var(--muted); }
+    .table { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+    .tr { display: grid; grid-template-columns: minmax(230px, 2fr) 95px 120px 120px 130px 135px; align-items: center; border-top: 1px solid var(--line); min-height: 44px; }
+    .tr:first-child { border-top: 0; }
+    .tr.head { min-height: 34px; color: var(--muted); background: #f8f8f6; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+    .cell { padding: 8px 10px; min-width: 0; }
+    .task-title { font-weight: 650; }
+    .task-meta { color: var(--muted); font-size: 11px; margin-top: 2px; }
+    .pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 7px; border-radius: 999px; background: var(--soft); white-space: nowrap; }
+    .pill.run { color: var(--green); background: #e8f2eb; }
+    .pill.wait { color: var(--amber); background: #f6efdd; }
+    .pill.done { color: var(--blue); background: #e7eef4; }
+    .progress { height: 5px; width: 92px; background: var(--soft); border-radius: 4px; overflow: hidden; margin-top: 4px; }
+    .progress > i { display: block; height: 100%; width: 50%; background: var(--green); }
+    .expanded { border-top: 1px solid var(--line); background: #fbfbfa; padding: 14px; }
+    .detail-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+    .detail-head h2 { font-size: 16px; margin: 0; }
+    .detail-head .right { margin-left: auto; display: flex; gap: 6px; }
+    .notice { border: 1px dashed #b9b9b2; background: #f5f5f1; color: var(--muted); border-radius: 6px; padding: 8px 10px; margin-bottom: 12px; }
+    .plan-list { border: 1px solid var(--line); border-radius: 7px; overflow: hidden; background: white; }
+    .plan-row { display: grid; grid-template-columns: 36px minmax(260px, 2fr) 150px minmax(180px, 1fr); align-items: center; min-height: 52px; border-top: 1px solid var(--line); }
+    .plan-row:first-child { border-top: 0; }
+    .check { text-align: center; font-size: 16px; }
+    .plan-name { font-weight: 600; }
+    .agent-line { display: flex; align-items: center; gap: 6px; }
+    .avatar { display: inline-grid; place-items: center; width: 23px; height: 23px; border-radius: 50%; background: #deded9; font-size: 10px; font-weight: 700; }
+    .small { color: var(--muted); font-size: 11px; }
+    .session-summary { display: flex; gap: 7px; flex-wrap: wrap; margin: 0 0 12px; }
+    .session-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: white; }
+    .session-chip .state { color: var(--green); }
+    .acceptance { border: 1px solid #c6ad6c; background: #fffaf0; }
+    .acceptance .plan-name::before { content: '老板验收 · '; color: var(--amber); font-weight: 700; }
+    .link { color: var(--blue); text-decoration: underline; text-underline-offset: 2px; }
+    .workspace-grid { display: grid; grid-template-columns: repeat(3, minmax(220px, 1fr)); gap: 10px; }
+    .ws-card { background: white; border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+    .ws-card.primary { border: 2px solid #777770; }
+    .ws-top { display: flex; align-items: center; gap: 6px; margin-bottom: 9px; }
+    .ws-name { font-weight: 700; }
+    .ws-tag { margin-left: auto; color: var(--muted); font-size: 10px; text-transform: uppercase; }
+    .agent-card { border-top: 1px solid var(--line); padding: 9px 0; }
+    .agent-card:last-child { padding-bottom: 0; }
+    .agent-card .row { display: flex; align-items: center; gap: 6px; }
+    .agent-card .state { margin-left: auto; }
+    .matrix { width: 100%; border-collapse: collapse; background: white; border: 1px solid var(--line); }
+    .matrix th, .matrix td { text-align: left; vertical-align: top; border: 1px solid var(--line); padding: 9px; }
+    .matrix th { background: #f6f6f3; color: var(--muted); font-size: 11px; }
+    .slot { border: 1px solid var(--line); border-radius: 6px; padding: 7px; margin-bottom: 6px; }
+    .slot:last-child { margin-bottom: 0; }
+    .slot strong { display: block; }
+    .timeline { background: white; border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+    .lane { display: grid; grid-template-columns: 170px 1fr; min-height: 60px; border-top: 1px solid var(--line); }
+    .lane:first-child { border-top: 0; }
+    .lane-label { padding: 12px 8px; border-right: 1px solid var(--line); }
+    .lane-track { display: grid; grid-template-columns: repeat(12, 1fr); align-items: center; padding: 8px; background-image: linear-gradient(to right, transparent calc(100% - 1px), #ecece8 1px); background-size: calc(100% / 12) 100%; }
+    .bar { height: 30px; border: 1px solid #9a9a93; border-radius: 5px; display: flex; align-items: center; padding: 0 8px; background: #ecece7; white-space: nowrap; overflow: hidden; }
+    .bar.running { background: #e5f0e8; border-color: #80a28b; }
+    .bar.done { background: #e8edf1; border-color: #8da1b2; }
+    .bar.wait { background: #f4eddb; border-color: #b69c63; }
+    .c1-3 { grid-column: 1 / 4; } .c3-8 { grid-column: 3 / 9; } .c4-9 { grid-column: 4 / 10; } .c9-13 { grid-column: 9 / 13; }
+    .legend { display: flex; gap: 14px; margin-top: 10px; color: var(--muted); }
+    .legend span::before { content: ''; display: inline-block; width: 9px; height: 9px; border-radius: 2px; background: #ddd; margin-right: 5px; }
+    .prototype-switcher { position: fixed; z-index: 50; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 7px 9px; border-radius: 999px; background: #191917; color: white; box-shadow: 0 8px 30px #0004; }
+    .prototype-switcher button { width: 30px; height: 30px; border-radius: 50%; border: 1px solid #55554f; background: #32322f; color: white; cursor: pointer; }
+    .variant-label { min-width: 245px; text-align: center; }
+    .prototype-note { font-size: 10px; color: #aaa; text-align: center; }
+    .hidden { display: none; }
+    @media (max-width: 1000px) {
+      .shell { grid-template-columns: 170px 1fr; }
+      .tr { grid-template-columns: minmax(200px, 2fr) 90px 110px 110px; }
+      .tr .cell:nth-child(5), .tr .cell:nth-child(6) { display: none; }
+      .workspace-grid { grid-template-columns: 1fr; }
+      .plan-row { grid-template-columns: 34px 1fr 150px; }
+      .plan-row .cell:nth-child(4), .plan-row .cell:nth-child(5) { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Three low-fidelity variants of the Task detail structure, switchable via ?variant=plan|workspace|timeline. -->
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">HumanBoss</div>
+      <div class="project-tab active">HumanBoss</div>
+      <div class="project-tab">商城前台</div>
+      <div class="project-tab">API 服务</div>
+      <div class="top-spacer"></div>
+      <div class="top-action">＋ 新目标</div>
+    </header>
+    <div class="shell">
+      <aside class="sidebar">
+        <div class="nav-item active"><span>▦</span><b>Tasks</b><span class="nav-meta">6</span></div>
+        <div class="side-title">Paseo Workspaces</div>
+        <div class="nav-item"><span class="dot"></span><span>main</span><span class="nav-meta">1</span></div>
+        <div class="nav-item"><span class="dot run"></span><span>task-login-main</span><span class="nav-meta">2</span></div>
+        <div class="nav-item"><span class="dot run"></span><span>task-login-ui</span><span class="nav-meta">1</span></div>
+        <div class="nav-item"><span class="dot"></span><span>task-search</span><span class="nav-meta">1</span></div>
+        <div class="side-title">当前 Workspace</div>
+        <div class="nav-item"><span>◉</span><span>Codex · 登录后端</span></div>
+        <div class="nav-item"><span>○</span><span>Codex · 代码问询</span></div>
+        <div class="nav-item"><span>＋</span><span>New Agent</span></div>
+      </aside>
+      <main class="main">
+        <div class="page-head">
+          <div>
+            <h1>Tasks</h1>
+            <div class="sub">管理目标和进度；实际对话、代码和终端仍在 Paseo Workspace 中。</div>
+          </div>
+          <div class="page-actions">
+            <div class="view-tabs"><span class="view-tab active">表格</span><span class="view-tab">Gantt</span></div>
+            <button class="btn">保存视图</button>
+            <button class="btn primary">＋ 新目标</button>
+          </div>
+        </div>
+
+        <div class="summary">
+          <div class="summary-card"><strong>6</strong><span>全部 Task</span></div>
+          <div class="summary-card"><strong>3</strong><span>正在执行</span></div>
+          <div class="summary-card"><strong>4</strong><span>运行中的 Agent</span></div>
+          <div class="summary-card"><strong>1</strong><span>等待老板验收</span></div>
+        </div>
+
+        <section class="table">
+          <div class="tr head">
+            <div class="cell">Task</div><div class="cell">阶段</div><div class="cell">Plan</div><div class="cell">Agent</div><div class="cell">Workspace</div><div class="cell">依赖</div>
+          </div>
+          <div class="tr">
+            <div class="cell"><div class="task-title">⌄ 重做登录模块</div><div class="task-meta">TASK-14 · 高优先级 · 12 分钟前更新</div></div>
+            <div class="cell"><span class="pill run">● 执行中</span></div>
+            <div class="cell"><b>1 / 4</b><div class="progress"><i style="width:25%"></i></div></div>
+            <div class="cell"><b>2 运行</b><div class="small">3 个会话</div></div>
+            <div class="cell"><b>2</b><div class="small">2 个 Worktree</div></div>
+            <div class="cell"><span class="small">无</span></div>
+          </div>
+
+          <div class="expanded">
+            <div class="detail-head">
+              <h2>重做登录模块</h2>
+              <span class="pill">目标包含 4 个 Plan item</span>
+              <div class="right"><button class="btn">查看 PRD / Plan</button><button class="btn">新建 Agent</button></div>
+            </div>
+            <div class="notice">同一 Workspace 内的 Agent 不共享聊天上下文，但共享磁盘和 Git 改动；两个 Agent 同时写代码时，应使用不同 Worktree。</div>
+
+            <div id="variant-plan" class="variant">
+              <div class="session-summary">
+                <div class="session-chip"><span class="avatar">A</span><span>Codex · 登录模块</span><span class="state">● 运行中</span></div>
+                <div class="session-chip"><span class="avatar">B</span><span>Codex · 代码问询</span><span class="small">已停止</span></div>
+                <div class="session-chip"><span class="avatar">C</span><span>Codex · 并行执行</span><span class="state">● 运行中</span></div>
+                <span class="small" style="align-self:center">HumanBoss 只汇总 Paseo 会话，不区分主会话/子会话，也不为 Plan item 指定负责人。</span>
+              </div>
+              <div class="plan-list">
+                <div class="plan-row">
+                  <div class="check">☑</div>
+                  <div class="cell"><div class="plan-name">调查现有登录流程</div><div class="small">已完成并记录到 PRD</div></div>
+                  <div class="cell"><span class="pill done">已完成</span></div>
+                  <div class="cell"><span class="small">无前置 · 计划已记录</span></div>
+                </div>
+                <div class="plan-row">
+                  <div class="check">◉</div>
+                  <div class="cell"><div class="plan-name">实现后端登录接口</div><div class="small">当前执行：接口、会话和错误处理</div></div>
+                  <div class="cell"><span class="pill run">● 执行中</span></div>
+                  <div class="cell"><span class="small">前置：调查流程</span></div>
+                </div>
+                <div class="plan-row">
+                  <div class="check">◉</div>
+                  <div class="cell"><div class="plan-name">实现前端登录页面</div><div class="small">AI 自主并行执行；可能使用另一个 Worktree</div></div>
+                  <div class="cell"><span class="pill run">● 执行中</span></div>
+                  <div class="cell"><span class="small">并行环境由 Paseo 管理</span></div>
+                </div>
+                <div class="plan-row acceptance">
+                  <div class="check">○</div>
+                  <div class="cell"><div class="plan-name">验收登录功能</div><div class="small">请打开登录页，验证成功登录、错误密码和退出登录。</div></div>
+                  <div class="cell"><span class="pill wait">等待前置</span></div>
+                  <div class="cell"><span class="small">前置完成后，AI 自动停止并等待。</span></div>
+                </div>
+              </div>
+            </div>
+
+            <div id="variant-workspace" class="variant hidden">
+              <div class="workspace-grid">
+                <div class="ws-card primary">
+                  <div class="ws-top"><span>▣</span><span class="ws-name">task-login-main</span><span class="ws-tag">主 Workspace</span></div>
+                  <div class="small">分支 hb/task-14-login · 2 个会话共享磁盘</div>
+                  <div class="agent-card"><div class="row"><span class="avatar">B</span><b>登录后端</b><span class="pill run state">运行中</span></div><div class="small">Plan：实现后端登录接口</div></div>
+                  <div class="agent-card"><div class="row"><span class="avatar">D</span><b>代码问询</b><span class="pill state">已停止</span></div><div class="small">只询问实现，没有自动接管</div></div>
+                  <button class="btn">打开 Workspace</button>
+                </div>
+                <div class="ws-card">
+                  <div class="ws-top"><span>▣</span><span class="ws-name">task-login-ui</span><span class="ws-tag">并行 Worktree</span></div>
+                  <div class="small">分支 hb/task-14-login-ui · 与主 Workspace 隔离</div>
+                  <div class="agent-card"><div class="row"><span class="avatar">C</span><b>登录界面</b><span class="pill run state">运行中</span></div><div class="small">Plan：实现前端登录页面</div></div>
+                  <button class="btn">打开 Workspace</button>
+                </div>
+                <div class="ws-card">
+                  <div class="ws-top"><span>＋</span><span class="ws-name">添加并行工作流</span></div>
+                  <div class="small">选择 Plan item 后创建新的 Worktree 和 Agent session。</div>
+                  <div style="height:56px"></div>
+                  <button class="btn">新建 Workspace + Agent</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="variant-timeline" class="variant hidden">
+              <div class="timeline">
+                <div class="lane"><div class="lane-label"><b>方案讨论</b><div class="small">Agent A · main</div></div><div class="lane-track"><div class="bar done c1-3">✓ 调查完成</div></div></div>
+                <div class="lane"><div class="lane-label"><b>登录后端</b><div class="small">Agent B · task-login-main</div></div><div class="lane-track"><div class="bar running c3-8">● 实现后端接口</div></div></div>
+                <div class="lane"><div class="lane-label"><b>登录界面</b><div class="small">Agent C · task-login-ui</div></div><div class="lane-track"><div class="bar running c4-9">● 实现前端页面</div></div></div>
+                <div class="lane"><div class="lane-label"><b>联调验收</b><div class="small">尚未创建 Agent</div></div><div class="lane-track"><div class="bar wait c9-13">等待前端、后端完成</div></div></div>
+              </div>
+              <div class="legend"><span>横向位置表示计划顺序，不代表精确工时</span><span>点击时间条跳转对应 Agent session</span><span>独立 Worktree 用于并行写代码</span></div>
+            </div>
+          </div>
+
+          <div class="tr">
+            <div class="cell"><div class="task-title">接入支付回调</div><div class="task-meta">TASK-13 · 等待 TASK-12 合入主线</div></div>
+            <div class="cell"><span class="pill wait">● 等待中</span></div>
+            <div class="cell"><b>0 / 3</b><div class="progress"><i style="width:0%"></i></div></div>
+            <div class="cell"><span class="small">无运行</span></div><div class="cell"><span class="small">尚未创建</span></div><div class="cell">TASK-12</div>
+          </div>
+          <div class="tr">
+            <div class="cell"><div class="task-title">修复搜索页闪烁</div><div class="task-meta">TASK-12 · 等待老板验收</div></div>
+            <div class="cell"><span class="pill done">● 待验收</span></div>
+            <div class="cell"><b>3 / 3</b><div class="progress"><i style="width:100%"></i></div></div>
+            <div class="cell"><span class="small">1 已完成</span></div><div class="cell"><b>1</b><div class="small">task-search</div></div><div class="cell"><span class="small">无</span></div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div class="prototype-switcher">
+    <button id="prev" aria-label="上一个">←</button>
+    <div><div id="variant-label" class="variant-label"></div><div class="prototype-note">低保真原型 · 键盘 ← → 切换</div></div>
+    <button id="next" aria-label="下一个">→</button>
+  </div>
+
+  <script>
+    const variants = [
+      { key: 'plan', label: 'A1 — Plan-first：按 checklist 分派 Agent（推荐）' },
+      { key: 'workspace', label: 'A2 — Workspace-first：按代码环境查看会话' },
+      { key: 'timeline', label: 'A3 — Timeline：按并行执行时间线查看' }
+    ];
+    function selectedKey() {
+      const key = new URLSearchParams(location.search).get('variant');
+      return variants.some(v => v.key === key) ? key : 'plan';
+    }
+    function render() {
+      const key = selectedKey();
+      document.querySelectorAll('.variant').forEach(el => el.classList.add('hidden'));
+      document.getElementById('variant-' + key).classList.remove('hidden');
+      document.getElementById('variant-label').textContent = variants.find(v => v.key === key).label;
+    }
+    function cycle(delta) {
+      const index = variants.findIndex(v => v.key === selectedKey());
+      const next = variants[(index + delta + variants.length) % variants.length];
+      const url = new URL(location.href);
+      url.searchParams.set('variant', next.key);
+      history.replaceState({}, '', url);
+      render();
+    }
+    document.getElementById('prev').onclick = () => cycle(-1);
+    document.getElementById('next').onclick = () => cycle(1);
+    addEventListener('keydown', event => {
+      if (['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable) return;
+      if (event.key === 'ArrowLeft') cycle(-1);
+      if (event.key === 'ArrowRight') cycle(1);
+    });
+    render();
+  </script>
+</body>
+</html>

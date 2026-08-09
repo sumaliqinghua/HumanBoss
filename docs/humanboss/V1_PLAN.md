@@ -1,323 +1,48 @@
-# HumanBoss Paseo-native V1 Implementation Plan
+# HumanBoss Paseo-native V1 执行计划
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use `superpowers:subagent-driven-development` (recommended) or `superpowers:executing-plans` to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> 版本：1.3<br>
+> 状态：设计已确认，等待老板复核本执行计划<br>
+> 更新日期：2026-08-09<br>
+> 对应需求：`docs/humanboss/PRD.md`
 
-**Goal:** 在不重做 Paseo Project、Workspace、Agent 和对话系统的前提下，增加一个全宽 Tasks 控制中心，让老板能跨项目查看进度、跳转现有会话、随时暂停接管，并按“前置任务已合入主线”调度后续任务。
+## 1. 老板先看：V1 最终是什么
 
-**Architecture:** Paseo 继续作为 Project、Workspace、Agent、Provider 和实时运行状态的唯一事实源。HumanBoss 保留隔离的 `packages/humanboss` sidecar，只保存 TaskRecord、项目级调度策略、会话关联和 Integration Job；App 在 Tasks 页面把这些记录与 Paseo 已有 store 中的实时事实投影在一起，不复制聊天、Workspace 或 Project 数据。
-
-**Tech Stack:** TypeScript、Zod、Vitest、Node.js HTTP/SSE、`@getpaseo/client`、Expo Router、React Native Web、`react-native-svg`、Playwright、Git CLI。
-
----
-
-## 老板决策版
-
-老板只需要阅读本节。后面的“Agent 执行清单”用于 AI 写代码、测试和提交。
-
-### 这次要做成什么
-
-HumanBoss 不再表现为 Paseo 旁边的另一套项目管理和聊天系统。它只增加一个 Tasks 入口：
+V1 不再做另一套项目管理或聊天系统。它只给 Paseo 增加一个全宽 Tasks 控制中心和一个 Agent 可查询的 CLI Skill。
 
 ```text
-Tasks 控制中心
-├── 读取 Paseo 已有 Project
-├── 展示 Task、Plan、依赖、时间和当前 Agent
-├── 新任务复用 Paseo 现有 Workspace / Provider / Model / Mode 选择
-├── 点击 Task 跳转 Paseo 现有 Workspace / Agent 页面
-└── 调度暂停、接管、依赖解锁和可选自动合入
+Paseo 原有能力
+├── Project / Workspace / Worktree
+├── Agent session / 对话
+├── Git / Terminal / Files / Browser
+└── Provider / Model / Mode
+
+HumanBoss 新增能力
+├── Task 汇总和依赖
+├── plan.json 进度及老板验收项
+├── 多维表格 / Gantt / 保存视图
+├── Task → Paseo Workspace 跳转
+└── 查询 Task、Workspace、会话的 CLI Skill
 ```
 
-老板日常不需要打开 HumanBoss 的“任务详情聊天”。对话、终端、文件、浏览器和运行脚本全部继续在 Paseo Workspace 页面完成。
+老板日常操作是：发起自然语言目标、查看进度、点击 Task 跳转 Paseo、运行 AI 给出的验收命令、提出修改意见。老板不需要给每个 Plan item 分配 Agent，也不需要管理主会话/子会话。
 
-### 当前代码处境
+## 2. 本轮明确删除什么
 
-| 当前事实                                                                      | 对 V1 的影响                                                    |
-| ----------------------------------------------------------------------------- | --------------------------------------------------------------- |
-| 现有原型把 Plane 当成 Project 和 Work Item 来源                               | 必须删除 Plane 启动依赖和 ProjectBinding，不能继续修补          |
-| 原型已经有本地 Store、Plan 解析、暂停接管和 Integration 代码                  | 可以保留行为，但必须改为引用 Paseo ID                           |
-| HumanBoss 页面已经存在表格雏形                                                | 可以复用样式和测试结构，但要删除右侧 WorkspaceScreen 和绑定面板 |
-| Paseo 已经有 Project Registry、Workspace Registry、Provider 控件和 Agent 页面 | HumanBoss 不再实现对应功能                                      |
-| 旧 `state.json` 包含 Plane schema                                             | V1 使用新的 `state-v2.json`，不迁移、不兼容、不自动删除旧文件   |
+旧原型和旧计划中以下设计不再保留：
 
-### 不会修改的 Paseo 核心
+- Plane 作为 Project / Work Item 事实源；
+- `ProjectBinding`；
+- `activeWriterAgentId`；
+- `planningAgentId` 和手工维护的 `agentIds`；
+- 一个 Task 只有一个 `executionWorkspaceId`；
+- Task 级暂停/恢复和 A→B takeover；
+- “设为就绪”“请求决策”“提交预览”等固定审批按钮；
+- `plan.md` checklist 解析；
+- 旧 state、旧 API、旧 UI 的兼容迁移。
 
-- `packages/protocol`；
-- Project Registry；
-- Workspace persistence；
-- AgentManager；
-- Provider 实现；
-- 现有聊天、终端、文件和浏览器；
-- `packages/server/src/tasks` 下 Paseo 自己的任务文件能力。
+不需要的旧实现可以直接删除，但每次删除前必须确认没有被 Paseo 原生功能复用。
 
-如果实现过程中必须修改上述模块，Agent 必须暂停并说明原因，不能把范围扩大隐藏在普通提交里。
-
-## 老板里程碑 1：Tasks 像 Paseo 原生入口一样工作
-
-### 为什么先做这个
-
-这一阶段验证最重要的产品方向：Tasks 是否只是 Paseo 的任务控制层，而不是另一套系统。没有通过这一步，不继续做 Gantt、接管和自动合入。
-
-### 老板最终会看到什么
-
-```text
-打开 Paseo
-→ 左侧点击 Tasks
-→ 全宽页面显示 Paseo 已有 Project 和 HumanBoss Task
-→ 点击“新任务”
-→ 进入 Paseo 现有 New Workspace 表单的 Task 模式
-→ 选择 Project、Worktree/Base、Provider、Model、Mode
-→ 输入自然语言目标并启动
-→ HumanBoss 保存 TaskRecord
-→ Paseo 创建真实 Worktree 和 Agent
-→ 自动跳转到现有 Workspace / Agent 页面
-→ 返回 Tasks 后能看到真实运行状态
-```
-
-页面不要求 Plane 地址、Token 或账号，也不会在 Tasks 右侧重复出现聊天窗口。
-
-### 老板只需要检查
-
-1. Tasks 入口和全宽页面是否像 Paseo 自带功能；
-2. 新任务是否复用了熟悉的 Paseo 创建体验；
-3. 返回 Tasks 后是否能看懂 Task、Project、Workspace、Agent 的关系；
-4. 点击 Task 跳转现有 Agent tab 是否自然；
-5. 默认 Worktree 和目标主线是否符合使用习惯。
-
-### 通过条件
-
-- 老板亲自创建一个真实 Task；
-- 至少使用一个本机当前可用 Provider；
-- Task 行显示真实 Workspace 和 Agent，而不是 mock 数据；
-- 刷新 App 和重启 sidecar 后关联仍存在；
-- 老板确认整体方向后才进入里程碑 2。
-
-## 老板里程碑 2：不看聊天也能恢复上下文
-
-### 为什么第二步做这个
-
-HumanBoss 的价值不是多一个启动 Agent 的按钮，而是老板处理其他项目后回来，能在一分钟内恢复当前任务进度。
-
-### 老板最终会看到什么
-
-- 多维表格支持排序、筛选、分组、列显示和保存视图；
-- 内置“全部”“待我处理”“运行中”“等待依赖”视图；
-- `plan.md` checklist 显示完成数和当前未完成项；
-- `review.md` 直接显示运行命令、URL、检查步骤和限制；
-- Gantt 按 Project 展示计划日期、依赖线、阶段和延期；
-- 点击表格行或 Gantt 时间条跳转同一个 Paseo Workspace / Agent。
-
-### 老板只需要检查
-
-1. 默认列是否足够但不过密；
-2. “待我处理”是否能替代重新翻聊天；
-3. Plan 完成数是否能代表真实进度；
-4. Gantt 是否有助于安排多个任务，而不是增加维护负担；
-5. `review.md` 给出的命令是否能直接验收成品。
-
-### 实现约束
-
-V1 不新增表格或 Gantt 依赖。表格使用 Paseo 现有组件和 ScrollView；依赖线使用仓库已有 `react-native-svg`。真实任务数量证明性能不足后，再单独提出依赖选择。
-
-## 老板里程碑 3：问询后可以把执行权交给更懂问题的会话
-
-### 老板最终会操作什么
-
-```text
-执行 Agent A 正在运行
-→ 从 Task 发起问询 Agent B
-→ B 在现有 Paseo Agent tab 中读取代码和任务文档并回答
-→ 如果只问问题，A 不受影响
-→ 如果需要修改，点击“停止 A 并让 B 接管”
-→ HumanBoss 等 A 停止
-→ activeWriterAgentId 原子切换到 B
-→ B 收到修改要求、Git 状态和恢复提示
-→ 后续工作继续留在 B 会话
-```
-
-### 老板只需要检查
-
-1. 问询是否真的不会停止 A；
-2. A 停止失败时是否阻止 B 获得写入权；
-3. B 接管后是否无需重新解释整个任务；
-4. 暂停和恢复是否符合真人使用 Paseo 的习惯；
-5. Workspace 页面上的 Task 状态提示是否足够轻量。
-
-## 老板里程碑 4：依赖和自动合入按真实 Git 主线工作
-
-### 等待依赖
-
-```text
-创建 Task B，并设置依赖 Task A
-→ B 先保存 TaskRecord
-→ 可选启动 planning Agent
-→ B 没有执行 Worktree，也没有写入 Agent
-→ A 成功进入目标主线
-→ HumanBoss 从最新主线创建 B 的 Worktree
-→ 使用 B 创建时保存的 Provider / Model / Mode 启动执行 Agent
-```
-
-“前置完成”的唯一含义是：前置 Task 的 source commit 已被 Git 验证进入目标主线。
-
-### 自动合入
-
-```text
-Task 到达 reviewable
-→ 默认停下等待老板
-→ 只有 autoMerge 已开启才排队
-→ 每个 Project 同时只有一个 Integration Agent
-→ Integration Agent 在主线 Workspace 验证并合入
-→ Git 验证 source commit 已进入目标主线
-→ Task 标记 merged，并解锁后置 Task
-```
-
-HumanBoss 不 push、不部署。主线 dirty、测试失败、产品冲突或停止异常时进入 `needs_boss`。
-
-### 老板只需要检查
-
-1. 等待原因是否一眼可见；
-2. B 是否确实在 A 合入前没有执行 Worktree；
-3. planning Agent 修改代码时是否被拦截；
-4. 自动合入失败时的信息是否足以处理；
-5. 默认不自动合入是否始终成立。
-
-## 老板里程碑 5：真实多项目验收
-
-Agent 准备一个真实验收场景：
-
-- 两个不同 Project；
-- 至少两个并行执行 Task；
-- 一个问询并接管的 Task；
-- 一个 `afterTaskMerged` Task；
-- 一个默认停在 `reviewable` 的 Task；
-- 一个显式开启 `autoMerge` 的 Task。
-
-老板最终只决定：
-
-1. 当前版本是否已能用于日常工作；
-2. 哪些限制可以留到 V1 之后；
-3. 是否把当前分支合入主线；
-4. 下一阶段优先改善 UI、远程访问还是外部工单 Connector。
-
-## 每个里程碑的验收包格式
-
-Agent 每次请求老板判断时必须提供：
-
-```markdown
-## 本阶段成品
-
-- 现在可以完成什么真实操作
-
-## 立即体验
-
-- 工作目录
-- 启动命令
-- 页面地址
-- 正常情况下会看到什么
-
-## 请只检查
-
-1. 产品判断项
-2. 产品判断项
-
-## 推荐决定
-
-- 推荐选择
-- 另一个选择的影响
-
-## 自动验证
-
-- 实际执行的命令和结果
-
-## 已知限制
-
-- 本阶段明确没有实现的内容
-```
-
----
-
-## Agent 执行清单
-
-## 0. 执行规则
-
-### 0.1 分支和提交
-
-- 当前执行分支：`feature/humanboss-local-first`；
-- 方案 B 文档基线：`926ccdcc0`；
-- 每个 Task 完成并通过直接测试后提交一次；
-- 每个老板里程碑结束前保留一个可回退 commit；
-- 不修改或删除用户的无关改动；
-- 不合入主线，直到老板完成最终验收。
-
-### 0.2 TDD 和验证
-
-每个行为变化按以下顺序：
-
-1. 写一个只覆盖公开行为的失败测试；
-2. 运行该测试并确认失败原因正确；
-3. 写最小实现；
-4. 重跑该测试；
-5. 运行受影响包的 typecheck 和 lint；
-6. 提交。
-
-禁止运行整个仓库测试套件。只运行本计划列出的测试文件。
-
-### 0.3 新 state，不做兼容
-
-V1 写入 `$PASEO_HOME/humanboss/state-v2.json`。旧 Plane 原型继续留在 `$PASEO_HOME/humanboss/state.json`。
-
-V1 不读取、不迁移、不覆盖、不删除旧文件。检测到旧文件时只在 Tasks 页面显示一次说明。
-
-## 1. 目标文件结构
-
-### `packages/humanboss` 保留和重写
-
-| 文件                                                        | 责任                                                                    |
-| ----------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `packages/humanboss/src/domain.ts`                          | TaskRecord、ProjectTaskPolicy、SessionBinding、IntegrationJob、state v2 |
-| `packages/humanboss/src/store.ts`                           | `state-v2.json` 原子读写和串行 mutation                                 |
-| `packages/humanboss/src/config.ts`                          | 无 Plane 的 loopback 配置和 legacy state 路径                           |
-| `packages/humanboss/src/paseo/gateway.ts`                   | Project、Workspace、Agent 的事实和控制接口                              |
-| `packages/humanboss/src/paseo/daemon-adapter.ts`            | `@getpaseo/client` 适配                                                 |
-| `packages/humanboss/src/tasks/task-service.ts`              | 创建 Task、Workspace 和第一个 Agent                                     |
-| `packages/humanboss/src/tasks/phase.ts`                     | Task 阶段投影                                                           |
-| `packages/humanboss/src/tasks/session-service.ts`           | 问询、暂停、恢复和接管                                                  |
-| `packages/humanboss/src/tasks/scheduler.ts`                 | `afterTaskMerged` 解锁                                                  |
-| `packages/humanboss/src/integration/integration-service.ts` | 项目级串行 Integration Agent                                            |
-| `packages/humanboss/src/artifacts/*`                        | PRD、Plan、Assumptions、Review 解析和监听                               |
-| `packages/humanboss/src/http/routes.ts`                     | Task API 和 snapshot                                                    |
-| `packages/humanboss/src/index.ts`                           | sidecar 组装和恢复                                                      |
-
-删除旧 Plane 路径：
-
-- `packages/humanboss/src/plane/*`；
-- `packages/humanboss/src/projects/project-binding-service.ts`；
-- `packages/humanboss/src/projects/project-binding-service.test.ts`；
-- `packages/app/src/humanboss/components/project-binding-panel.tsx`。
-
-### App 新增和修改
-
-| 文件                                                              | 责任                           |
-| ----------------------------------------------------------------- | ------------------------------ |
-| `packages/app/src/app/h/[serverId]/tasks.tsx`                     | Tasks 路由                     |
-| `packages/app/src/humanboss/tasks-screen.tsx`                     | 全宽控制中心                   |
-| `packages/app/src/humanboss/runtime-projection.ts`                | TaskRecord 与 Paseo store 投影 |
-| `packages/app/src/humanboss/task-navigation.ts`                   | Task 跳转 Workspace / Agent    |
-| `packages/app/src/humanboss/table/view-model.ts`                  | 排序、筛选、分组和列           |
-| `packages/app/src/humanboss/table/view-preferences.ts`            | 保存视图                       |
-| `packages/app/src/humanboss/components/task-table.tsx`            | 多维表格                       |
-| `packages/app/src/humanboss/components/task-inspector-sheet.tsx`  | 无 Workspace Task 的轻量详情   |
-| `packages/app/src/humanboss/components/task-gantt.tsx`            | Gantt 时间条                   |
-| `packages/app/src/humanboss/components/workspace-task-status.tsx` | Workspace 页面轻量 Task 入口   |
-| `packages/app/src/screens/new-workspace-screen.tsx`               | 复用现有表单的 Task mode       |
-| `packages/app/src/screens/workspace/workspace-screen.tsx`         | 插入轻量 Task 状态，不改变聊天 |
-
-删除：
-
-- `packages/app/src/app/h/[serverId]/humanboss.tsx`；
-- `packages/app/src/humanboss/humanboss-screen.tsx`；
-- `packages/app/src/humanboss/components/task-detail.tsx`。
-
-## 2. 固定领域契约
+## 3. 固定领域契约
 
 ```ts
 export interface AgentLaunchConfigSnapshot {
@@ -338,682 +63,355 @@ export interface TaskRecord {
   title: string;
   description: string | null;
   projectId: string;
-  executionWorkspaceId: string | null;
-  planningAgentId: string | null;
-  agentIds: string[];
-  activeWriterAgentId: string | null;
+  workspaceIds: string[];
+  planPath: string;
+  artifactDirectory: string;
   launchConfig: AgentLaunchConfigSnapshot;
   startPolicy: StartPolicy;
-  manualPaused: boolean;
   autoMerge: boolean;
   integrationJobId: string | null;
   priority: "none" | "low" | "medium" | "high" | "urgent";
   labels: string[];
   plannedStart: string | null;
   plannedEnd: string | null;
-  artifactDirectory: string;
   lastError: string | null;
   createdAt: string;
   updatedAt: string;
 }
-
-export interface ProjectTaskPolicy {
-  projectId: string;
-  targetBranch: string;
-  integrationLockJobId: string | null;
-}
 ```
 
-TaskRecord 不允许出现 `repoPath`、Project 名称、Workspace cwd、branch、Provider 状态或 Agent timeline。
+会话不复制进 TaskRecord。HumanBoss 按 `workspaceIds` 查询 Paseo Agent runtime，得到 Task 当前有哪些会话以及是否运行。
 
-## 3. Task 1：删除 Plane 事实源并建立 state v2
+`plan.json` 是唯一计划事实源。HumanBoss 只验证和投影，Agent Skill 负责更新内容。
 
-**Files:**
+## 4. 里程碑 1：把旧原型清理成 Paseo-native Task 数据层
 
-- Modify: `packages/humanboss/src/domain.ts`
-- Modify: `packages/humanboss/src/domain.test.ts`
-- Modify: `packages/humanboss/src/store.ts`
-- Modify: `packages/humanboss/src/store.test.ts`
-- Modify: `packages/humanboss/src/config.ts`
-- Modify: `packages/humanboss/src/config.test.ts`
-- Delete: `packages/humanboss/src/plane/*`
-- Delete: `packages/humanboss/src/projects/project-binding-service.ts`
-- Delete: `packages/humanboss/src/projects/project-binding-service.test.ts`
+### 老板为什么需要这一阶段
 
-- [ ] **Step 1: 写 state v2 的失败测试**
+先消除 Plane、旧兼容和会话写入权模型。否则后续 UI 看起来再像目标产品，底层仍会产生错误字段和错误操作。
 
-```ts
-it("stores only HumanBoss task and scheduling facts", () => {
-  expect(createEmptyState()).toEqual({
-    version: 2,
-    revision: 0,
-    tasks: {},
-    projectPolicies: {},
-    sessions: {},
-    integrationJobs: {},
-  });
-});
-```
+### 老板最终会得到什么
 
-- [ ] **Step 2: 确认测试因旧 schema 失败**
+- 不需要 Plane 地址、Token 或账号；
+- Task 只引用 Paseo Project 和一个或多个 Workspace；
+- 同一 Task 的会话由 Paseo 实时查询，不区分主/子；
+- 旧 state 不迁移、不兼容，新版直接使用新的本地 state；
+- Task 在 Workspace 创建失败时仍然保留，可以看到错误并重试。
 
-```bash
-npx vitest run packages/humanboss/src/domain.test.ts --bail=1
-```
+### Agent 执行清单
 
-Expected: FAIL，因为当前仍返回 version 1、Plane cache 和 ProjectBinding。
+- [ ] 删除 `packages/humanboss/src/plane/*` 和 ProjectBinding 相关实现；
+- [ ] 重写 `TaskRecord` 和 state schema，使用 `workspaceIds`、`planPath`；
+- [ ] 删除 writer、takeover、Task pause/resume 和 session binding 状态；
+- [ ] 新 state 文件使用新的版本号和独立路径，不读取旧 state；
+- [ ] 保留 Task、Project 调度策略和 Integration Job 的必要字段；
+- [ ] 为 state 原子写入、损坏恢复和 Workspace 创建失败补测试；
+- [ ] 提交一个独立可回退 commit。
 
-- [ ] **Step 3: 实现 state v2 schema**
+### 通过条件
 
-按“固定领域契约”实现 Zod schema。`featureValues` 使用 `z.record(z.string(), z.unknown())`，不解释 Provider-specific value。
+- `rg` 搜索不到 Plane 配置、`activeWriterAgentId`、takeover API 和旧兼容逻辑；
+- Task 可在没有 Workspace 时存在；
+- 一个 Task 可保存多个 Workspace ID；
+- HumanBoss 重启后 TaskRecord 能恢复。
 
-- [ ] **Step 4: 改为新 state 路径**
+## 5. 里程碑 2：建立 `plan.json`、状态投影和验收规则
 
-`config.ts` 返回：
+### 老板为什么需要这一阶段
 
-```ts
-return {
-  listen,
-  allowedOrigins: parseAllowedOrigins(parsed.HUMANBOSS_ALLOWED_ORIGINS),
-  paseo: { url: paseoUrl },
-  statePath: join(paseoHome, "humanboss", "state-v2.json"),
-  legacyStatePath: join(paseoHome, "humanboss", "state.json"),
-  artifactsRoot: join(paseoHome, "humanboss", "tasks"),
-};
-```
+Tasks 页面不能只显示“Agent 在不在运行”。老板切换回来时必须能直接看到完成多少、卡在哪里、现在是否需要验收。
 
-删除全部 `PLANE_*` 配置。`HUMANBOSS_PASEO_URL` 开发默认值为 `ws://127.0.0.1:6768`。
-
-- [ ] **Step 5: 删除 Plane 和 ProjectBinding 文件及引用**
-
-```bash
-rg -n "Plane|planeCache|ProjectBinding|PLANE_" packages/humanboss/src packages/app/src/humanboss
-```
-
-Expected: 除 legacy 提示文案外无结果。
-
-- [ ] **Step 6: 验证并提交**
-
-```bash
-npx vitest run packages/humanboss/src/domain.test.ts packages/humanboss/src/store.test.ts packages/humanboss/src/config.test.ts --bail=1
-npm run typecheck --workspace=@getpaseo/humanboss
-npm run lint -- packages/humanboss/src
-git add packages/humanboss packages/app/src/humanboss
-git commit -m "refactor(humanboss): replace Plane state with task records"
-```
-
-## 4. Task 2：让 Paseo Gateway 使用原生 Project、Workspace 和 Agent
-
-**Files:**
-
-- Modify: `packages/humanboss/src/paseo/gateway.ts`
-- Modify: `packages/humanboss/src/paseo/daemon-adapter.ts`
-- Modify: `packages/humanboss/src/paseo/daemon-adapter.test.ts`
-
-- [ ] **Step 1: 写 Provider 不受限制的失败测试**
-
-```ts
-await adapter.createAgent({
-  workspaceId: "wks_task",
-  cwd: "/repo/task",
-  title: "执行任务",
-  purpose: "execution",
-  initialPrompt: "开始",
-  launchConfig: {
-    provider: "claude",
-    model: "opus",
-    modeId: "plan",
-    thinkingOptionId: null,
-    featureValues: { fast_mode: false },
-  },
-  labels: { "humanboss.task-id": "task_1" },
-});
-```
-
-断言 driver 收到相同 Provider、Model、Mode 和 featureValues。
-
-- [ ] **Step 2: 扩展 gateway**
-
-```ts
-listProjects(): Promise<PaseoProjectSnapshot[]>;
-listWorkspaces(): Promise<PaseoWorkspaceSnapshot[]>;
-getWorkspace(workspaceId: string): Promise<PaseoWorkspaceSnapshot>;
-getAgent(agentId: string): Promise<PaseoAgentSnapshot>;
-createWorktreeWorkspace(input: {
-  projectId: string;
-  rootPath: string;
-  title: string;
-  branchName: string;
-  baseBranch: string;
-  worktreeSlug: string;
-}): Promise<PaseoWorkspaceSnapshot>;
-```
-
-`createAgent` 接收 `launchConfig`，不再使用 `provider: "codex"`。
-
-- [ ] **Step 3: 用 DaemonClient 原生方法实现**
-
-- Project：`client.listProjects()`；
-- Workspace：`client.fetchWorkspaces()` 和 `client.createWorkspace()`；
-- Agent：`client.fetchAgent()` 和 `client.createAgent()`；
-- 保留 `projectId`、`workspaceId`、`cwd`、branch、provider、model 和 status。
-
-- [ ] **Step 4: 验证并提交**
-
-```bash
-npx vitest run packages/humanboss/src/paseo/daemon-adapter.test.ts --bail=1
-npm run typecheck --workspace=@getpaseo/humanboss
-npm run lint -- packages/humanboss/src/paseo
-git add packages/humanboss/src/paseo
-git commit -m "refactor(humanboss): reuse Paseo project and agent facts"
-```
-
-## 5. Task 3：建立薄 Task API 和 TaskService
-
-**Files:**
-
-- Create: `packages/humanboss/src/tasks/task-service.ts`
-- Create: `packages/humanboss/src/tasks/task-service.test.ts`
-- Modify: `packages/humanboss/src/tasks/agent-rules.ts`
-- Modify: `packages/humanboss/src/http/routes.ts`
-- Modify: `packages/humanboss/src/http/server.test.ts`
-- Modify: `packages/humanboss/src/index.ts`
-- Delete: `packages/humanboss/src/tasks/goal-service.ts`
-- Delete: `packages/humanboss/src/tasks/goal-service.test.ts`
-
-- [ ] **Step 1: 写“先保存 Task，再启动 Paseo”的失败测试**
-
-Workspace 创建失败后断言 Task 仍存在，`executionWorkspaceId=null`、`activeWriterAgentId=null`，并记录 `lastError`。
-
-- [ ] **Step 2: 实现创建输入**
-
-```ts
-export interface CreateTaskInput {
-  title: string;
-  description?: string;
-  projectId: string;
-  targetBranch: string;
-  startPolicy: StartPolicy;
-  launchConfig: AgentLaunchConfigSnapshot;
-  autoMerge?: boolean;
-  priority?: TaskPriority;
-  labels?: string[];
-  plannedStart?: string | null;
-  plannedEnd?: string | null;
-}
-```
-
-- [ ] **Step 3: 实现 immediate 创建链路**
-
-固定顺序：验证 Paseo Project → 保存 TaskRecord/ProjectTaskPolicy → 创建 Worktree → 保存 Workspace ID → 创建 Agent → 保存 Agent ID 和 writer。失败只记录错误，不删除已成功实体。
-
-同一 Project 的第一个 Task 保存 `targetBranch`。后续 Task 默认使用这个项目级目标主线；如果老板在 New Workspace 表单选择了不同 Base，必须明确确认这是修改整个 Project 的调度主线，不能静默覆盖。
-
-- [ ] **Step 4: 实现 manual 和 afterTaskMerged 初始行为**
-
-- manual：保存 TaskRecord，不创建执行 Workspace；
-- afterTaskMerged：验证前置 Task 同 Project，保存 TaskRecord，不创建执行 Workspace；
-- 可选 planning Agent 不获得 `activeWriterAgentId`。
-
-- [ ] **Step 5: 新增 API**
+### 老板最终会看到什么
 
 ```text
-GET    /api/v1/snapshot
-POST   /api/v1/tasks
-PATCH  /api/v1/tasks/:taskId
-POST   /api/v1/tasks/:taskId/start
-POST   /api/v1/tasks/:taskId/retry
-POST   /api/v1/tasks/:taskId/pause
-POST   /api/v1/tasks/:taskId/resume
-POST   /api/v1/tasks/:taskId/inquiries
-POST   /api/v1/tasks/:taskId/takeover
-POST   /api/v1/tasks/:taskId/integrate
+重做登录模块
+阶段：待老板验收
+Plan：3 / 4 完成
+会话：0 个运行中
+
+[✓] 调查现有流程
+[✓] 实现后端
+[✓] 实现前端
+[ ] 老板验收登录功能
+    请运行 npm run dev，并检查成功登录、错误密码和退出登录。
 ```
 
-snapshot 只返回 Task、ProjectTaskPolicy 和 artifact 投影，不返回 Project、Workspace 或 Agent 副本。
+### Agent 执行清单
 
-- [ ] **Step 6: 验证并提交**
+- [ ] 定义 `plan.json` Zod schema 和版本字段；
+- [ ] 增加 `revision`，Plan item 更新通过 sidecar 串行 mutation 完成；
+- [ ] 支持 `execution`、`boss_acceptance`、`decision` 三种 item；
+- [ ] 支持 `todo`、`in_progress`、`done`、`blocked`、`waiting_boss`、`rejected` 状态；
+- [ ] 建立单一 `planPath`，不再维护 `plan.md`；
+- [ ] 监听 `plan.json` 修改并生成 progress、next item、blocked item、waiting acceptance 投影；
+- [ ] 解析失败时显示具体文件路径和错误，不伪造进度；
+- [ ] 编写 Agent Skill/规则：到达 `boss_acceptance` 时填写验收描述并停止当前回合；
+- [ ] 为缺失文件、非法 JSON、依赖循环和验收状态补测试；
+- [ ] 提交独立 commit。
+
+### 状态计算
+
+| Plan | Paseo 会话 | Task 阶段 |
+| --- | --- | --- |
+| 不存在或尚未稳定 | 任意 | `planning` |
+| 有未完成执行项 | 有运行会话 | `executing` |
+| 有未完成执行项 | 无运行会话 | `paused_or_waiting` |
+| 有 `waiting_boss` 项 | 任意 | `reviewable` |
+| 全部执行和验收完成 | 无运行会话 | `completed` |
+| 文件或引用错误 | 任意 | `needs_attention` |
+
+### 通过条件
+
+- 修改 mock `plan.json` 后，完成数和状态能自动刷新；
+- AI 到达里程碑或最终验收项时停下，并提供老板可执行的验收说明；
+- 全部执行项完成但验收项未通过时，不显示 `completed`。
+
+## 6. 里程碑 3：提供 HumanBoss CLI Skill
+
+### 老板为什么需要这一阶段
+
+外部 Codex、Claude Code 或其他 Agent 需要先知道当前有哪些 Task、对应哪些 Workspace、哪些会话正在运行，而不是依赖聊天记忆。
+
+### 老板最终会得到什么
 
 ```bash
-npx vitest run packages/humanboss/src/tasks/task-service.test.ts packages/humanboss/src/http/server.test.ts --bail=1
-npm run typecheck --workspace=@getpaseo/humanboss
-npm run lint -- packages/humanboss/src
-git add packages/humanboss/src
-git commit -m "feat(humanboss): add Paseo-native task service"
+humanboss task list
+humanboss task show TASK-14
+humanboss task plan TASK-14
+humanboss task context TASK-14
+humanboss plan init TASK-14 --file /tmp/plan.json
+humanboss plan item set TASK-14 m1-i2 --status done --expected-revision 4
+humanboss session list --task TASK-14
+humanboss workspace list --task TASK-14
+humanboss workspace attach --task TASK-14 <workspaceId>
+humanboss task next TASK-14
 ```
 
-## 6. Task 4：改为全宽 Tasks，并直接读取 Paseo Project
+CLI 返回结构化 JSON 和适合终端阅读的文本。Skill 告诉 Agent 在执行前查询 Task 上下文，更新 `plan.json`，到达验收项后停止。
 
-**Files:**
+### Agent 执行清单
 
-- Create: `packages/app/src/app/h/[serverId]/tasks.tsx`
-- Create: `packages/app/src/humanboss/tasks-screen.tsx`
-- Create: `packages/app/src/humanboss/runtime-projection.ts`
-- Create: `packages/app/src/humanboss/runtime-projection.test.ts`
-- Create: `packages/app/src/humanboss/task-navigation.ts`
-- Create: `packages/app/src/humanboss/tasks-screen.test.tsx`
-- Modify: `packages/app/src/humanboss/model.ts`
-- Modify: `packages/app/src/humanboss/api.ts`
-- Modify: `packages/app/src/components/left-sidebar.tsx`
-- Modify: `packages/app/src/utils/host-routes.ts`
-- Modify: `packages/app/src/utils/host-routes.test.ts`
-- Modify: `packages/app/src/app/h/[serverId]/_layout.tsx`
-- Delete: `packages/app/src/app/h/[serverId]/humanboss.tsx`
-- Delete: `packages/app/src/humanboss/humanboss-screen.tsx`
-- Delete: `packages/app/src/humanboss/components/task-detail.tsx`
+- [ ] 在 HumanBoss sidecar 增加 Task/Plan/Workspace/session 查询 API，以及窄范围的 Plan item mutation 和 Workspace attach API；
+- [ ] CLI 调用同一 API，不直接读取内部 state 文件；
+- [ ] `session list` 按 Task 的 `workspaceIds` 查询 Paseo，不区分主会话/子会话；
+- [ ] `workspace attach` 验证 Workspace 属于同一 Paseo Project 后加入 Task；
+- [ ] `task context` 返回 Task、artifact 路径、Plan 摘要和 Workspace 列表；
+- [ ] `task next` 返回第一个可执行或待老板 Plan item；
+- [ ] 并发修改使用 Plan `revision` 检测冲突，冲突时返回最新 Plan 让 Agent 重试；
+- [ ] 创建 HumanBoss Agent Skill，提供查询和 Plan 更新工作流；
+- [ ] 为文本/JSON 输出、无 Workspace、Paseo 断线和归档会话补测试；
+- [ ] 提交独立 commit。
 
-- [ ] **Step 1: 写 Task 与 Paseo facts 投影测试**
+### 通过条件
 
-输入 TaskRecord、Project、Workspace 和 writer，断言行模型得到 Project 名称、branch、Provider 和运行状态，但 TaskRecord 本身没有这些字段。
+- 新 Agent 只依靠 CLI 即可找到 Task、Plan 和 Workspace；
+- 一个 Task 内多个会话都会被列出；
+- CLI 不保存或发明 Paseo 会话状态。
 
-- [ ] **Step 2: 新增 `/h/[serverId]/tasks` 和侧栏 Tasks 入口**
+## 7. 老板验收门 A：先验收底层关系
 
-native 不显示入口；V1 只支持本地 web/Electron sidecar。
+Agent 必须提供一个真实或完整 mock 场景：
 
-- [ ] **Step 3: 实现全宽页面骨架**
+- 一个 Task、两个 Workspace；
+- 至少三个 Paseo Agent session；
+- `plan.json` 包含执行项和 `boss_acceptance`；
+- CLI 能查询完整关系；
+- 停止其中一个会话后，Task 状态能刷新。
 
-使用 `useHostProjects([serverId])` 读取 Paseo Project，使用 `useHumanBossSnapshot` 读取 Task。页面只有 Project 筛选、新任务、视图切换、全宽 TaskTable、连接错误和 legacy state 提示。
+老板只检查：Task、Workspace、会话和 Plan 的关系是否符合真实使用习惯。未通过前不继续正式 Tasks UI。
 
-不得 import `WorkspaceScreen`。
+## 8. 里程碑 4：实现全宽 Tasks 控制中心
 
-- [ ] **Step 4: 实现 Task 跳转**
+### 老板为什么需要这一阶段
 
-优先打开 writer Agent；其次 Workspace；再次 planning Agent；均不存在时打开轻量 Inspector Sheet。
+这一阶段把底层事实变成日常可用的“老板视图”。Tasks 页面只做汇总和跳转，不重复 Paseo 对话页面。
 
-- [ ] **Step 5: 验证并提交**
+### 页面原型
 
-```bash
-npx vitest run packages/app/src/humanboss/runtime-projection.test.ts packages/app/src/utils/host-routes.test.ts packages/app/src/humanboss/tasks-screen.test.tsx --bail=1
-npm run typecheck --workspace=@getpaseo/app
-npm run lint -- packages/app/src/humanboss packages/app/src/app/h packages/app/src/utils/host-routes.ts packages/app/src/components/left-sidebar.tsx
-git add packages/app/src
-git commit -m "feat(humanboss): add full-width Tasks control center"
-```
+参考：`.superpowers/brainstorm/14236-1786295309/content/task-multi-agent-v1.html?variant=plan`
 
-## 7. Task 5：复用 Paseo New Workspace 表单创建真实 Task
-
-**Files:**
-
-- Modify: `packages/app/src/app/new.tsx`
-- Modify: `packages/app/src/screens/new-workspace-screen.tsx`
-- Create: `packages/app/src/humanboss/new-task-mode.ts`
-- Create: `packages/app/src/humanboss/new-task-mode.test.ts`
-- Modify: `packages/app/src/utils/host-routes.ts`
-- Modify: `packages/app/e2e/browser/humanboss.spec.ts`
-
-- [ ] **Step 1: 写 Task mode 输入转换测试**
-
-从现有 New Workspace form state 生成 `CreateTaskInput`，Provider、Model、Mode、thinking 和 featureValues 必须原样保留。
-
-- [ ] **Step 2: 增加 `task=humanboss` 模式**
-
-Task mode 继续使用现有 Host、Project、Isolation、Base、Branch、Composer 和 Agent controls。Isolation 默认选择 Worktree，但仍由现有 Paseo 控件显示和校验。只隐藏 Terminal launch，因为 Task 必须启动 Agent session。
-
-- [ ] **Step 3: 只为提交动作增加分支**
-
-普通 New Workspace 行为不变。Task mode 调用 HumanBoss `POST /api/v1/tasks`，sidecar 创建 Worktree 和 Agent，返回 ID 后使用现有 `navigateToAgent` 跳转。
-
-不得复制 Project、Provider 或 Branch 控件。
-
-- [ ] **Step 4: 浏览器 Walking Skeleton**
-
-测试 Tasks 入口、全宽页面、新任务 Task mode、任意 Provider、真实 Agent 跳转，以及 Tasks 页面没有 WorkspaceScreen。
-
-```bash
-npx vitest run packages/app/src/humanboss/new-task-mode.test.ts packages/app/src/screens/new-workspace/project-selection.test.ts --bail=1
-npm run test:e2e --workspace=@getpaseo/app -- e2e/browser/humanboss.spec.ts
-git add packages/app/src packages/app/e2e/browser/humanboss.spec.ts
-git commit -m "feat(humanboss): launch tasks through Paseo workspace controls"
-```
-
-## 老板验收门 A：Walking Skeleton
-
-执行 Agent 必须停止继续开发，提供里程碑 1 验收包。老板确认 Tasks 结构、创建流程和跳转正确后，才能执行 Task 6。
-
-## 8. Task 6：恢复 Artifact、Plan 和阶段投影
-
-**Files:**
-
-- Modify: `packages/humanboss/src/artifacts/artifact-service.ts`
-- Modify: `packages/humanboss/src/artifacts/artifact-service.test.ts`
-- Modify: `packages/humanboss/src/artifacts/artifact-watch-service.ts`
-- Modify: `packages/humanboss/src/artifacts/artifact-watch-service.test.ts`
-- Modify: `packages/humanboss/src/tasks/phase.ts`
-- Modify: `packages/humanboss/src/tasks/phase.test.ts`
-- Create: `packages/app/src/humanboss/components/task-inspector-sheet.tsx`
-
-- [ ] **Step 1: 写“不保存 cwd 也能读取 Workspace Artifact”的测试**
-
-snapshot builder 根据 `executionWorkspaceId` 调用 `paseo.getWorkspace` 取得 cwd，再读取 PRD、Plan、Assumptions 和 Review。
-
-- [ ] **Step 2: 完成阶段优先级**
+推荐结构：
 
 ```text
-manualPaused
-→ unrecoverable failure
-→ needs_boss error
-→ integrating
-→ merged with Git verification
-→ waiting_dependency
-→ executing writer
-→ writer requires attention
-→ reviewable
-→ planned
-→ discussing
+顶部：Project tabs
+左侧：Paseo 原有 Workspace / Agent 导航
+主区域：Task 多维表格
+
+展开 Task：
+├── plan.json checklist
+├── boss_acceptance 描述
+├── Paseo Workspace 列表
+└── Paseo 会话列表和运行状态
 ```
 
-- [ ] **Step 3: Inspector Sheet 展示恢复上下文**
+### Agent 执行清单
 
-显示描述、等待原因、Artifact 状态、Plan checklist、planning Agent 跳转和当前有效动作；不渲染 Agent timeline。
+- [ ] 新增 `/h/[serverId]/tasks` 全宽路由和左侧 Tasks 入口；
+- [ ] 页面直接读取 Paseo Project/Workspace/Agent store 和 HumanBoss Task snapshot；
+- [ ] 默认列为 Task、Project、阶段、Plan、验收、Workspace、会话、依赖、优先级、计划日期、更新时间；
+- [ ] 删除“writer”“最近更新会话”“Plan item 负责人”等字段；
+- [ ] 展开 Task 时渲染 `plan.json`、验收说明和关联 Workspace/session；
+- [ ] 点击 Task：一个 Workspace 时直接跳转；多个 Workspace 时显示选择列表；
+- [ ] 跳转后继续使用 Paseo 原有 Agent tabs、Terminal、Files、Browser 和 Git 面板；
+- [ ] 不 import 或嵌入第二个 `WorkspaceScreen`；
+- [ ] 增加排序、筛选、分组、列显示/隐藏和保存视图；
+- [ ] 为 mock 数据、真实 Paseo snapshot 和导航补组件测试及浏览器测试；
+- [ ] 提交独立 commit。
 
-- [ ] **Step 4: 验证并提交**
+### 通过条件
 
-```bash
-npx vitest run packages/humanboss/src/artifacts/artifact-service.test.ts packages/humanboss/src/artifacts/artifact-watch-service.test.ts packages/humanboss/src/tasks/phase.test.ts --bail=1
-npx vitest run packages/app/src/humanboss/tasks-screen.test.tsx --bail=1
-npm run typecheck --workspace=@getpaseo/humanboss
-npm run typecheck --workspace=@getpaseo/app
-git add packages/humanboss/src packages/app/src/humanboss
-git commit -m "feat(humanboss): project task plans and review artifacts"
+- 同一 Project 的全部 Task 有汇总记录；
+- Task 进行中、等待、待验收和已完成状态一眼可见；
+- 一个 Task 内多个 Workspace/session 能被看见，但没有错误层级；
+- 点击 Workspace 能进入 Paseo 原页面；
+- 页面不重复显示 Paseo 已有 Git、终端和聊天细节。
+
+## 9. 里程碑 5：复用 Paseo 创建流程发起新目标
+
+### 老板最终操作
+
+```text
+Tasks → 新目标
+→ 选择 Paseo Project
+→ 输入自然语言目标
+→ 默认 New worktree
+→ 复用 Provider / Model / Mode / Feature 控件
+→ 创建 TaskRecord
+→ 创建 Paseo Workspace 和 Agent session
+→ 跳转 Paseo 对话
 ```
 
-## 9. Task 7：实现多维表格和保存视图
+复杂任务是否先 PRD/Plan、简单任务是否直接执行，由 Agent Skill 判断。HumanBoss 不实现独立的复杂度表单和审批状态机。
 
-**Files:**
+### Agent 执行清单
 
-- Create: `packages/app/src/humanboss/table/view-model.ts`
-- Create: `packages/app/src/humanboss/table/view-model.test.ts`
-- Create: `packages/app/src/humanboss/table/view-preferences.ts`
-- Create: `packages/app/src/humanboss/table/view-preferences.test.ts`
-- Modify: `packages/app/src/humanboss/components/task-table.tsx`
-- Modify: `packages/app/src/humanboss/tasks-screen.tsx`
+- [ ] 在 Paseo 现有 New Workspace 表单增加轻量 Task mode；
+- [ ] 复用 Project、Isolation、Branch 和 Agent controls，不复制 UI；
+- [ ] 默认 Isolation 为 New worktree，但允许老板修改；
+- [ ] Task 先保存，Workspace/Agent 创建失败时保留错误和重试入口；
+- [ ] 创建成功后把 Workspace ID 加入 `workspaceIds`；
+- [ ] 初始 prompt 注入 Task ID、CLI Skill 和 artifact/plan 路径；
+- [ ] 不限制 Paseo 当前支持的 Provider；
+- [ ] 增加真实创建和重启恢复测试；
+- [ ] 提交独立 commit。
 
-- [ ] **Step 1: 写排序、筛选和分组测试**
+### 通过条件
 
-覆盖 Project、phase、priority、needsBoss、更新时间排序和按 Project/phase 分组。
+- 老板不用输入运行命令或验收标准；
+- 至少一个当前可用 Provider 能创建真实 Task/Workspace/Agent；
+- Agent 能通过 Skill 创建和维护 `plan.json`；
+- 返回 Tasks 后能看到真实进度和会话状态。
 
-- [ ] **Step 2: 定义默认列**
+## 10. 老板验收门 B：可日常使用的 Tasks 页面
 
-Task、Project、阶段、Plan、依赖、writer、Workspace/branch、Provider、优先级、计划起止、更新时间和待老板标识。
+Agent 提供至少五个 mock/真实 Task：
 
-- [ ] **Step 3: 实现内置和自定义视图**
+- 规划中；
+- 多会话执行中；
+- 没有会话但 Plan 未完成；
+- 等待老板验收；
+- 已完成。
 
-内置“全部”“待我处理”“运行中”“等待依赖”。自定义视图只保存在 App 本地偏好，key 包含 `serverId`。
+老板检查默认列、展开结构、验收描述和 Workspace 跳转。确认后再实现 Gantt、依赖和自动集成。
 
-- [ ] **Step 4: 限制行内编辑**
+## 11. 里程碑 6：Gantt、依赖和等待执行
 
-只编辑 priority、labels、plannedStart、plannedEnd、autoMerge 和 startPolicy。Paseo/Git 字段只读并跳转事实来源。
+### 老板最终会看到什么
 
-- [ ] **Step 5: 验证并提交**
+- 表格与 Gantt 可切换；
+- Gantt 按 Project 展示 Task 时间条；
+- 依赖线表示 `afterTaskMerged`；
+- 前置 Task 没合入主线时，后置 Task 显示等待原因且没有执行 Workspace；
+- 前置 Task 合入后，从最新目标主线创建后置 Task Worktree 并启动 Agent。
 
-```bash
-npx vitest run packages/app/src/humanboss/table/view-model.test.ts packages/app/src/humanboss/table/view-preferences.test.ts packages/app/src/humanboss/tasks-screen.test.tsx --bail=1
-npm run typecheck --workspace=@getpaseo/app
-npm run lint -- packages/app/src/humanboss
-git add packages/app/src/humanboss
-git commit -m "feat(humanboss): add multidimensional task views"
+### Agent 执行清单
+
+- [ ] 使用 Task 的 `plannedStart`、`plannedEnd` 和依赖渲染 Gantt；
+- [ ] 调整日期只修改 TaskRecord，不修改 Paseo Workspace；
+- [ ] Git 验证前置 source commit 是否进入目标主线；
+- [ ] 未合入时不得创建后置执行 Workspace；
+- [ ] 合入后使用保存的 Paseo launchConfig 创建 Workspace 和 Agent；
+- [ ] 依赖错误、目标主线不干净和启动失败进入 `needs_attention`；
+- [ ] 增加依赖线、未排期、日期校验和真实 Git 测试；
+- [ ] 提交独立 commit。
+
+## 12. 里程碑 7：可选自动集成和最终恢复
+
+### 产品规则
+
+- 默认 `autoMerge=false`；
+- 只有老板显式开启才创建 Integration Agent；
+- 每个 Project 同时只有一个 Integration Job；
+- Integration Agent 可以使用 Paseo 支持的 Provider，不硬编码 Codex；
+- HumanBoss 不 push、不部署；
+- 只有 Git 验证 source commit 已进入目标主线后才标记合入并解锁后置 Task。
+
+### Agent 执行清单
+
+- [ ] 删除 Integration Service 对 Plane、writer 和 takeover 的依赖；
+- [ ] 实现每个 Project 一个 Integration lock；
+- [ ] Integration Agent 读取 Task、`plan.json`、验收结果和 Git 状态；
+- [ ] 主线 dirty、验证失败、合并冲突时停止并写入明确错误；
+- [ ] sidecar 重启后恢复 Task、等待依赖和 Integration Job；
+- [ ] 对已归档 Project/Workspace、Paseo 断线和损坏 `plan.json` 提供恢复动作；
+- [ ] 完成定向测试、类型检查、lint、构建和真实冒烟；
+- [ ] 更新 V1 runbook；
+- [ ] 提交最终独立 commit。
+
+## 13. 最终人工验收
+
+Agent 必须交付以下真实场景：
+
+1. 两个不同 Project 同时存在 Task；
+2. 一个 Task 关联多个 Workspace 和多个会话；
+3. Agent 自主并行后，Tasks 页面只汇总状态，不要求老板分派；
+4. `plan.json` checklist 更新能刷新表格；
+5. `boss_acceptance` 让 Agent 停下并展示可执行验收描述；
+6. 老板从 Task 跳转 Paseo Workspace，修改后继续会话；
+7. 前置 Task 未合入时后置 Task 没有执行 Workspace；
+8. 前置 Task 合入后后置 Task 自动创建 Worktree 并执行；
+9. 默认不自动合入，显式开启时串行集成；
+10. App/sidecar 重启后状态恢复。
+
+## 14. 每个里程碑的老板验收包
+
+Agent 每次停下等待老板时必须提供：
+
+```markdown
+## 本阶段成品
+
+- 现在可以完成什么真实操作
+
+## 立即体验
+
+- 工作目录
+- 启动命令
+- 页面地址
+- 正常情况下会看到什么
+
+## 请只检查
+
+1. 需要老板判断的问题
+2. 需要老板判断的问题
+
+## AI 建议
+
+- 推荐结论及原因
+
+## 自动验证
+
+- 实际运行的命令和结果
+
+## 已知限制
+
+- 本阶段明确未实现的内容
 ```
 
-## 10. Task 8：实现 Gantt
-
-**Files:**
-
-- Create: `packages/app/src/humanboss/gantt/model.ts`
-- Create: `packages/app/src/humanboss/gantt/model.test.ts`
-- Create: `packages/app/src/humanboss/components/task-gantt.tsx`
-- Modify: `packages/app/src/humanboss/tasks-screen.tsx`
-
-- [ ] **Step 1: 写时间条、未排期和依赖线测试**
-
-`afterTaskMerged` 生成依赖线；缺日期进入未排期；结束早于开始时拒绝保存。
-
-- [ ] **Step 2: 实现 UI**
-
-左侧固定 Task/Project，右侧水平时间轴；View 绘制时间条，`react-native-svg` 绘制依赖线；点击复用 `task-navigation`。
-
-- [ ] **Step 3: 日期调整只修改 TaskRecord**
-
-拖动或编辑日期调用 PATCH Task API，不修改 Workspace 或 Agent。
-
-- [ ] **Step 4: 验证并提交**
-
-```bash
-npx vitest run packages/app/src/humanboss/gantt/model.test.ts packages/app/src/humanboss/tasks-screen.test.tsx --bail=1
-npm run typecheck --workspace=@getpaseo/app
-npm run lint -- packages/app/src/humanboss
-git add packages/app/src/humanboss
-git commit -m "feat(humanboss): add project task Gantt view"
-```
-
-## 老板验收门 B：表格、Plan、Review 和 Gantt
-
-执行 Agent 提供至少五个 mock/真实 Task 的验收数据集。老板确认默认列、保存视图、Plan 投影和 Gantt 后再进入会话控制。
-
-## 11. Task 9：Workspace 轻量 Task 状态和问询
-
-**Files:**
-
-- Create: `packages/app/src/humanboss/components/workspace-task-status.tsx`
-- Create: `packages/app/src/humanboss/components/workspace-task-status.test.tsx`
-- Modify: `packages/app/src/screens/workspace/workspace-screen.tsx`
-- Modify: `packages/humanboss/src/tasks/session-service.ts`
-- Modify: `packages/humanboss/src/tasks/session-service.test.ts`
-
-- [ ] **Step 1: 写“问询不改变 writer”的测试**
-
-创建 B 后，A 仍是 `activeWriterAgentId`，B 进入 `agentIds`。
-
-- [ ] **Step 2: inquiry 使用 Task launchConfig**
-
-Prompt 要求先读任务文档和 Git diff，只解释分析，接管前不修改文件。
-
-- [ ] **Step 3: Workspace 只增加轻量入口**
-
-显示所属 Task、阶段、Plan、writer、“打开 Tasks”和“新建问询”；不改变 panel、Agent tab 或 Composer。
-
-- [ ] **Step 4: 验证并提交**
-
-```bash
-npx vitest run packages/humanboss/src/tasks/session-service.test.ts --bail=1
-npx vitest run packages/app/src/humanboss/components/workspace-task-status.test.tsx --bail=1
-npm run typecheck --workspace=@getpaseo/humanboss
-npm run typecheck --workspace=@getpaseo/app
-git add packages/humanboss/src/tasks packages/app/src/humanboss packages/app/src/screens/workspace/workspace-screen.tsx
-git commit -m "feat(humanboss): link task status to Paseo workspaces"
-```
-
-## 12. Task 10：暂停、恢复和 A→B 接管
-
-**Files:**
-
-- Modify: `packages/humanboss/src/tasks/session-service.ts`
-- Modify: `packages/humanboss/src/tasks/session-service.test.ts`
-- Create: `packages/app/src/humanboss/components/task-session-actions.tsx`
-
-- [ ] **Step 1: 写停止失败不转移 writer 的测试**
-
-`cancelAndWait(A)` 失败后，A 仍是 writer，B 不获得执行权。
-
-- [ ] **Step 2: 接管前验证 B 属于同一 Workspace**
-
-通过 `paseo.getAgent(B)` 验证 Workspace；验证通过后才把 B 加入 Task。
-
-- [ ] **Step 3: 原子切换**
-
-验证 A → 停止 A → 读取 Git → mutation 再检查 A → 切换 B → 发送恢复提示。发送失败进入 `needs_boss`，不自动恢复 A。
-
-- [ ] **Step 4: UI 只显示有效动作**
-
-保留暂停、恢复、问询、接管和重试。不出现“设为就绪”“提交预览”“请求决策”等审批按钮。
-
-- [ ] **Step 5: 验证并提交**
-
-```bash
-npx vitest run packages/humanboss/src/tasks/session-service.test.ts --bail=1
-npx vitest run packages/app/src/humanboss/tasks-screen.test.tsx --bail=1
-npm run typecheck --workspace=@getpaseo/humanboss
-npm run typecheck --workspace=@getpaseo/app
-git add packages/humanboss/src/tasks packages/app/src/humanboss
-git commit -m "feat(humanboss): hand task writing between Paseo agents"
-```
-
-## 老板验收门 C：真实 A/B 会话
-
-执行 Agent 创建真实 A 和 B，老板亲自问询、停止 A、让 B 修改并继续。老板确认后才允许实现自动调度和主线集成。
-
-## 13. Task 11：`afterTaskMerged` 和 planning-only 保护
-
-**Files:**
-
-- Modify: `packages/humanboss/src/tasks/scheduler.ts`
-- Modify: `packages/humanboss/src/tasks/scheduler.test.ts`
-- Modify: `packages/humanboss/src/tasks/task-service.ts`
-- Modify: `packages/humanboss/src/integration/git-gateway.ts`
-
-- [ ] **Step 1: 写前置未合入时没有 Workspace 的测试**
-
-`git.isAncestor` 为 false 时不得调用 `createWorktreeWorkspace`。
-
-- [ ] **Step 2: 写合入后从最新主线创建 Workspace 的测试**
-
-使用 ProjectTaskPolicy.targetBranch 和 Task 保存的 launchConfig。
-
-- [ ] **Step 3: 固定解锁条件**
-
-前置 IntegrationJob 为 merged、有 source/merge commit、Git 验证 source commit 在目标主线、B 未暂停且没有执行 Workspace。
-
-- [ ] **Step 4: planning Agent 不获得 writer**
-
-保存 `planningAgentId`，但 `activeWriterAgentId=null`。Mode 使用老板在 Paseo 表单选择的值，不硬编码 Provider-specific mode。
-
-- [ ] **Step 5: 检测 planning Workspace Git 变化**
-
-规划前后比较 Git；出现新增修改时进入 `needs_boss`，scheduler 不创建执行 Workspace。
-
-- [ ] **Step 6: 验证并提交**
-
-```bash
-npx vitest run packages/humanboss/src/tasks/scheduler.test.ts packages/humanboss/src/tasks/task-service.test.ts packages/humanboss/src/integration/git-gateway.test.ts --bail=1
-npm run typecheck --workspace=@getpaseo/humanboss
-npm run lint -- packages/humanboss/src
-git add packages/humanboss/src
-git commit -m "feat(humanboss): schedule tasks after verified mainline merges"
-```
-
-## 14. Task 12：项目级串行 Integration Agent
-
-**Files:**
-
-- Modify: `packages/humanboss/src/integration/integration-service.ts`
-- Modify: `packages/humanboss/src/integration/integration-service.test.ts`
-- Modify: `packages/humanboss/src/tasks/scheduler.ts`
-- Modify: `packages/humanboss/src/index.ts`
-
-- [ ] **Step 1: 写默认不自动合入测试**
-
-`autoMerge=false` 时拒绝 enqueue，不创建 Agent。
-
-- [ ] **Step 2: 删除 Plane 和 ProjectBinding 依赖**
-
-只使用 TaskRecord.projectId、ProjectTaskPolicy.targetBranch、Paseo Project/Workspace 和 GitGateway。
-
-- [ ] **Step 3: 使用 Task launchConfig 创建 Integration Agent**
-
-Prompt 要求读 PRD/Plan/Review、确认主线干净、合入、运行验证，不 push、不部署。
-
-- [ ] **Step 4: 保留项目级 lock 和重启恢复**
-
-每个 Project 同时一个 job；不存在的 lock 自动释放；running Agent 继续等待；queued 按创建时间执行。
-
-- [ ] **Step 5: merged 只由 Git 验证**
-
-只有 source commit 已进入 targetBranch 才标记 merged、释放 lock 并解锁后置 Task。
-
-- [ ] **Step 6: 验证并提交**
-
-```bash
-npx vitest run packages/humanboss/src/integration/integration-service.test.ts packages/humanboss/src/tasks/scheduler.test.ts --bail=1
-npm run typecheck --workspace=@getpaseo/humanboss
-npm run lint -- packages/humanboss/src/integration packages/humanboss/src/tasks packages/humanboss/src/index.ts
-git add packages/humanboss/src
-git commit -m "feat(humanboss): integrate task branches with generic Paseo agents"
-```
-
-## 15. Task 13：恢复、错误反馈和最终真实验收
-
-**Files:**
-
-- Modify: `packages/humanboss/src/humanboss-flow.e2e.test.ts`
-- Modify: `packages/app/e2e/browser/humanboss.spec.ts`
-- Modify: `docs/humanboss/V1_RUNBOOK.md`
-- Modify: `docs/humanboss/README.md`
-
-- [ ] **Step 1: 增加 sidecar 重启恢复测试**
-
-覆盖 TaskRecord、ProjectTaskPolicy、writer、等待依赖、Integration lock、Artifact watcher 和 legacy state 提示。
-
-- [ ] **Step 2: 增加失效引用测试**
-
-覆盖 Project/Workspace/Agent 已归档、Paseo 断线、Plan 解析失败、planning Agent 修改代码和 Integration 失败。每个场景必须保留 TaskRecord 并给出恢复动作。
-
-- [ ] **Step 3: 跑定向验证**
-
-```bash
-npx vitest run packages/humanboss/src/humanboss-flow.e2e.test.ts --bail=1
-npx vitest run packages/app/src/humanboss --bail=1
-npm run test:e2e --workspace=@getpaseo/app -- e2e/browser/humanboss.spec.ts
-npm run build:client
-npm run typecheck --workspace=@getpaseo/humanboss
-npm run typecheck --workspace=@getpaseo/app
-npm run lint -- packages/humanboss/src packages/app/src/humanboss packages/app/src/app/h packages/app/src/screens/new-workspace-screen.tsx packages/app/src/screens/workspace/workspace-screen.tsx
-npm run build --workspace=@getpaseo/humanboss
-npm run build:web --workspace=@getpaseo/app
-```
-
-- [ ] **Step 4: 更新 Runbook**
-
-开发启动命令固定为：
-
-```bash
-npm run dev:server
-npm run dev:humanboss
-npm run dev:app
-```
-
-说明不需要 `PLANE_*`、state/artifact 位置、Tasks 地址、失败恢复和停止方式。
-
-- [ ] **Step 5: 最终提交**
-
-```bash
-git add packages/humanboss packages/app docs/humanboss
-git commit -m "test(humanboss): verify the Paseo-native V1 workflow"
-```
-
-## 16. 最终人工验收场景
-
-1. **立即执行：** 新建 Task、创建真实 Worktree/Agent、跳转 Agent、重启恢复。
-2. **多项目并行：** 两个 Project 同时运行，表格分组和 Gantt 正确。
-3. **Plan/Review：** checklist 实时更新，老板按 review 命令验收成品。
-4. **问询接管：** A 运行、B 问询、停止 A、B 接管继续。
-5. **依赖解锁：** A 未合入时 B 无 Workspace，A 合入后 B 从最新主线启动。
-6. **自动合入：** 默认 reviewable 停止；显式 autoMerge 后串行集成并解锁后置 Task。
-
-## 17. 计划自审
-
-| PRD 要求                           | 对应 Task     |
-| ---------------------------------- | ------------- |
-| Paseo Project 是事实源             | Task 2、4     |
-| Workspace 是执行环境，不等于 Task  | Task 1、3     |
-| Provider 不受 HumanBoss 限制       | Task 2、5、12 |
-| Tasks 全宽且不嵌入聊天             | Task 4        |
-| 点击 Task 跳转现有 Workspace/Agent | Task 4        |
-| 复用 New Workspace 控件            | Task 5        |
-| Plan 和 Review 投影                | Task 6        |
-| 多维表格和保存视图                 | Task 7        |
-| Gantt                              | Task 8        |
-| 问询、暂停、恢复和接管             | Task 9、10    |
-| `afterTaskMerged` 和 planning-only | Task 11       |
-| 默认不自动合入和 Project lock      | Task 12       |
-| 重启恢复和失败处理                 | Task 13       |
-
-执行顺序固定：Task 1–5 → 老板验收门 A；Task 6–8 → 验收门 B；Task 9–10 → 验收门 C；Task 11–13 才允许触碰依赖调度和 Git 主线集成。
+## 15. 实施纪律
+
+- 正式实现前必须由老板确认本计划；
+- 功能开发遵循失败测试 → 最小实现 → 相关测试 → typecheck/lint → commit；
+- 每个里程碑形成独立、可回退 commit；
+- 不顺手修改 Paseo Provider、AgentManager、Workspace persistence、protocol 或聊天 UI；
+- 如果实现必须修改 Paseo 核心模块，Agent 必须先停下说明原因和最小改法；
+- 不合入主线，直到老板完成最终验收。
