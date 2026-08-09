@@ -420,6 +420,14 @@ export function buildHostSessionsRoute(serverId: string) {
   return `${base}/sessions` as const;
 }
 
+export function buildHostHumanBossRoute(serverId: string) {
+  const base = buildHostRootRoute(serverId);
+  if (base === "/") {
+    return "/" as const;
+  }
+  return `${base}/humanboss` as const;
+}
+
 export function buildSessionsRoute() {
   return "/sessions" as const;
 }

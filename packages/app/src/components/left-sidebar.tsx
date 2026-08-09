@@ -1,6 +1,7 @@
 import { router, usePathname } from "expo-router";
 import {
   CalendarClock,
+  BriefcaseBusiness,
   FolderPlus,
   History,
   Home,
@@ -63,12 +64,14 @@ import { MobilePanelOverlay } from "@/mobile-panels/presentation";
 import { useIsMobilePanelPresented } from "@/mobile-panels/provider";
 import {
   buildOpenProjectRoute,
+  buildHostHumanBossRoute,
   buildNewWorkspaceRoute,
   buildSchedulesRoute,
   buildSessionsRoute,
   buildSettingsAddHostRoute,
   buildSettingsHostSectionRoute,
   buildSettingsRoute,
+  parseServerIdFromPathname,
 } from "@/utils/host-routes";
 import type { ShortcutKey } from "@/utils/format-shortcut";
 import { SidebarAgentListSkeleton } from "./sidebar-agent-list-skeleton";
@@ -766,6 +769,11 @@ function DesktopSidebar({
   const hasActiveHostFilter = useSidebarViewStore((state) => state.hostFilters.length > 0);
   const isSessionsActive = pathname.includes("/sessions");
   const isSchedulesActive = pathname.includes("/schedules");
+  const isHumanBossActive = pathname.includes("/humanboss");
+  const routeServerId = parseServerIdFromPathname(pathname);
+  const handleHumanBoss = useCallback(() => {
+    if (routeServerId) router.push(buildHostHumanBossRoute(routeServerId));
+  }, [routeServerId]);
   const sidebarWidth = usePanelStore((state) => state.sidebarWidth);
   const setSidebarWidth = usePanelStore((state) => state.setSidebarWidth);
   const { width: viewportWidth } = useWindowDimensions();
@@ -883,6 +891,16 @@ function DesktopSidebar({
               testID="sidebar-schedules"
               variant="compact"
             />
+            {routeServerId ? (
+              <SidebarHeaderRow
+                icon={BriefcaseBusiness}
+                label="HumanBoss"
+                onPress={handleHumanBoss}
+                isActive={isHumanBossActive}
+                testID="sidebar-humanboss"
+                variant="compact"
+              />
+            ) : null}
           </View>
         </View>
 

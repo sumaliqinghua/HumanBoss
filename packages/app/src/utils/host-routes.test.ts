@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildHostAgentDetailRoute,
+  buildHostHumanBossRoute,
   buildHostRootRoute,
   buildHostWorkspaceOpenRoute,
   buildHostWorkspaceRoute,
@@ -35,6 +36,11 @@ describe("parseHostAgentRouteFromPathname", () => {
 });
 
 describe("workspace route parsing", () => {
+  it("builds the HumanBoss route for one host", () => {
+    expect(buildHostHumanBossRoute("server one")).toBe("/h/server%20one/humanboss");
+    expect(buildHostHumanBossRoute("  ")).toBe("/");
+  });
+
   it("keeps URL-safe workspace IDs unencoded", () => {
     expect(encodeWorkspaceIdForPathSegment("164")).toBe("164");
     expect(decodeWorkspaceIdFromPathSegment("164")).toBe("164");
