@@ -1,21 +1,50 @@
 import { describe, expect, it } from "vitest";
-import { parsePlanChecklist } from "./plan-parser.js";
+import { parsePlanChecklist, parsePlanDocument } from "./plan-parser.js";
+
+const plan = JSON.stringify({
+  version: 1,
+  revision: 2,
+  title: "登录模块",
+  milestones: [
+    {
+      id: "m1",
+      title: "实现",
+      items: [
+        { id: "m1-i1", title: "调查", kind: "execution", status: "done", dependsOn: [] },
+        { id: "m1-i2", title: "编码", kind: "execution", status: "todo", dependsOn: ["m1-i1"] },
+        {
+          id: "m1-acceptance",
+          title: "老板验收",
+          kind: "boss_acceptance",
+          status: "waiting_boss",
+          dependsOn: ["m1-i2"],
+          description: "检查登录",
+          commands: ["npm run dev"],
+          urls: [],
+          checks: ["成功登录"],
+          knownLimitations: [],
+        },
+      ],
+    },
+  ],
+});
+
+describe("parsePlanDocument", () => {
+  it("parses plan.json and projects progress", () => {
+    const result = parsePlanDocument(plan);
+    expect(result.document.revision).toBe(2);
+    expect(result.progress).toEqual({ completed: 1, total: 3 });
+    expect(result.waitingBoss?.id).toBe("m1-acceptance");
+  });
+
+  it("returns an actionable error for invalid JSON", () => {
+    expect(() => parsePlanDocument("{broken")).toThrow(/plan\.json/);
+  });
+});
 
 describe("parsePlanChecklist", () => {
-  it("preserves plan order and nesting without inventing task records", () => {
-    const result = parsePlanChecklist(`
-- [x] 建立模型
-- [ ] 接入 Plane
-  - [x] 拉取项目
-  - [ ] 同步任务
-`);
-
-    expect(result.completed).toBe(2);
-    expect(result.total).toBe(4);
-    expect(result.items[1]?.children[1]).toMatchObject({
-      text: "同步任务",
-      checked: false,
-    });
+  it("projects JSON plan items in milestone order", () => {
+    expect(parsePlanChecklist(plan)).toMatchObject({ completed: 1, total: 3 });
   });
 
   it("returns an empty checklist when the plan is missing", () => {

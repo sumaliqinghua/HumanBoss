@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { z } from "zod";
 import type { ArtifactService } from "../artifacts/artifact-service.js";
 import type { HumanBossStore } from "../store.js";
-import { buildSnapshot, handleApiRoute, sendJson, type HumanBossHttpActions } from "./routes.js";
+import { handleApiRoute, sendJson, type HumanBossHttpActions, type RouteContext } from "./routes.js";
 import { SseHub } from "./sse-hub.js";
 
 export interface HumanBossHttpServerOptions {
@@ -12,6 +12,9 @@ export interface HumanBossHttpServerOptions {
   store: HumanBossStore;
   artifacts: ArtifactService;
   actions: HumanBossHttpActions;
+  snapshot: RouteContext["snapshot"];
+  tasks: RouteContext["tasks"];
+  plans: RouteContext["plans"];
 }
 
 export class HumanBossHttpServer {
@@ -88,17 +91,16 @@ export class HumanBossHttpServer {
       if (request.method === "GET" && pathname === "/api/v1/events") {
         this.sse.add(
           response,
-          await buildSnapshot({
-            store: this.options.store,
-            artifacts: this.options.artifacts,
-            actions: this.options.actions,
-          }),
+          await this.options.actions.snapshot(),
         );
         return;
       }
       const handled = await handleApiRoute(request, response, {
         store: this.options.store,
         artifacts: this.options.artifacts,
+        snapshot: this.options.snapshot,
+        tasks: this.options.tasks,
+        plans: this.options.plans,
         actions: this.options.actions,
         onTaskChanged: (taskId) => {
           void this.options.store.read().then((state) => {

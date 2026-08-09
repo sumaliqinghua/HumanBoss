@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { parsePlanChecklist, type PlanChecklist } from "./plan-parser.js";
 import { extractResponseArtifacts } from "./response-artifacts.js";
 
-const DEFAULT_FILE_NAMES = ["PRD.md", "plan.md", "assumptions.md", "review.md"] as const;
+const DEFAULT_FILE_NAMES = ["PRD.md", "plan.json", "assumptions.md", "review.md"] as const;
 type ArtifactFileName = (typeof DEFAULT_FILE_NAMES)[number];
 
 export interface TextArtifact {
@@ -68,7 +68,7 @@ export class ArtifactService {
       readPreferredArtifact(fileName, options.workspaceDirectory, artifactDirectory);
     const [prd, plan, assumptions, review] = await Promise.all([
       readByName("PRD.md"),
-      readByName("plan.md"),
+      readByName("plan.json"),
       readByName("assumptions.md"),
       readByName("review.md"),
     ]);

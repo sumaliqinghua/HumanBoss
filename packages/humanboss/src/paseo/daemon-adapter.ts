@@ -1,14 +1,22 @@
 import { DaemonClient, type DaemonClientConfig, type DaemonEvent } from "@getpaseo/client";
-import type { SessionPurpose } from "../domain.js";
-import type { PaseoAgentSnapshot, PaseoGateway, PaseoRuntimeEvent } from "./gateway.js";
+import type {
+  PaseoAgentSnapshot,
+  PaseoGateway,
+  PaseoRuntimeEvent,
+  PaseoWorkspaceSnapshot,
+} from "./gateway.js";
 
-interface PaseoWorkspaceSnapshot {
+interface DriverWorkspaceSnapshot {
   id: string;
+  projectId?: string;
+  name?: string;
+  title?: string | null;
+  projectRootPath: string;
   cwd: string;
 }
 
 interface WorkspaceResponse {
-  workspace: PaseoWorkspaceSnapshot | null;
+  workspace: DriverWorkspaceSnapshot | null;
   error: string | null;
 }
 
@@ -28,7 +36,7 @@ interface CreateWorkspaceInput {
 }
 
 interface CreateAgentInput {
-  provider: "codex";
+  provider: string;
   cwd: string;
   workspaceId: string;
   title: string;
@@ -46,6 +54,8 @@ export interface PaseoDaemonDriver {
   sendAgentMessage(agentId: string, prompt: string): Promise<void>;
   cancelAgent(agentId: string): Promise<void>;
   fetchAgent(agentId: string): Promise<PaseoAgentSnapshot | null>;
+  fetchWorkspaces(): Promise<DriverWorkspaceSnapshot[]>;
+  fetchAgents(): Promise<PaseoAgentSnapshot[]>;
   subscribeAgentUpdates(listener: (agent: PaseoAgentSnapshot) => void): () => void;
   subscribe(listener: (event: PaseoRuntimeEvent) => void): () => void;
 }
@@ -121,17 +131,17 @@ export class PaseoDaemonAdapter implements PaseoGateway {
   }
 
   async createAgent(input: {
-    provider: "codex";
+    provider: string;
     workspaceId: string;
     cwd: string;
     title: string;
-    purpose: SessionPurpose;
+    purpose: string;
     initialPrompt: string;
     modeId?: string;
     labels: Record<string, string>;
   }): Promise<string> {
     const agent = await this.driver.createAgent({
-      provider: "codex",
+      provider: input.provider,
       cwd: input.cwd,
       workspaceId: input.workspaceId,
       title: input.title,
@@ -189,6 +199,24 @@ export class PaseoDaemonAdapter implements PaseoGateway {
     return agent;
   }
 
+  async listWorkspaces(projectId?: string): Promise<PaseoWorkspaceSnapshot[]> {
+    const workspaces = await this.driver.fetchWorkspaces();
+    return workspaces
+      .filter((workspace) => !projectId || workspace.projectId === projectId)
+      .map((workspace) => ({
+        id: workspace.id,
+        title: workspace.title ?? workspace.name ?? workspace.id,
+        cwd: workspace.cwd,
+        ...(workspace.projectId ? { projectId: workspace.projectId } : {}),
+        agents: [],
+      }));
+  }
+
+  async listAgents(workspaceId: string): Promise<PaseoAgentSnapshot[]> {
+    const agents = await this.driver.fetchAgents();
+    return agents.filter((agent) => agent.workspaceId === workspaceId);
+  }
+
   subscribe(listener: (event: PaseoRuntimeEvent) => void): () => void {
     return this.driver.subscribe(listener);
   }
@@ -242,6 +270,16 @@ export class PaseoDaemonClientDriver implements PaseoDaemonDriver {
     return result ? mapAgent(result.agent) : null;
   }
 
+  async fetchWorkspaces(): Promise<DriverWorkspaceSnapshot[]> {
+    const result = await this.client.fetchWorkspaces();
+    return result.entries.map(mapWorkspace);
+  }
+
+  async fetchAgents(): Promise<PaseoAgentSnapshot[]> {
+    const result = await this.client.fetchAgents();
+    return result.entries.map((entry) => mapAgent(entry.agent));
+  }
+
   subscribeAgentUpdates(listener: (agent: PaseoAgentSnapshot) => void): () => void {
     return this.client.on("agent_update", (message) => {
       if (message.payload.kind === "upsert") {
@@ -257,22 +295,33 @@ export class PaseoDaemonClientDriver implements PaseoDaemonDriver {
 
 function mapWorkspace(workspace: {
   id: string;
+  projectId: string;
+  name: string;
+  title?: string | null;
   workspaceDirectory?: string;
   projectRootPath: string;
-}): PaseoWorkspaceSnapshot {
+}): DriverWorkspaceSnapshot {
   return {
     id: workspace.id,
+    projectId: workspace.projectId,
+    name: workspace.name,
+    title: workspace.title,
+    projectRootPath: workspace.projectRootPath,
     cwd: workspace.workspaceDirectory ?? workspace.projectRootPath,
   };
 }
 
 function mapAgent(agent: {
   id: string;
+  workspaceId?: string;
+  title?: string | null;
   status: string;
   requiresAttention?: boolean;
 }): PaseoAgentSnapshot {
   return {
     id: agent.id,
+    ...(agent.workspaceId ? { workspaceId: agent.workspaceId } : {}),
+    ...(agent.title ? { title: agent.title } : {}),
     status: agent.status,
     requiresAttention: agent.requiresAttention ?? false,
   };
