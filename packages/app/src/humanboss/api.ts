@@ -93,8 +93,9 @@ export class HttpHumanBossApi implements HumanBossApi {
   private async request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
     const response = await fetch(`${this.baseUrl}${path}`, {
       method,
-      headers: { "Content-Type": "application/json" },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      ...(body === undefined
+        ? {}
+        : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
     });
     if (!response.ok) throw new Error("HumanBoss request failed");
     return response.json() as Promise<T>;

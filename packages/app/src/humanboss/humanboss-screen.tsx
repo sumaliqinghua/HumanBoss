@@ -35,7 +35,13 @@ export function HumanBossScreen({
       </View>
     );
   return (
-    <HumanBossLoadedScreen serverId={serverId} snapshot={snapshot} api={api} reload={reload} />
+    <HumanBossLoadedScreen
+      serverId={serverId}
+      snapshot={snapshot}
+      api={api}
+      reload={reload}
+      error={error}
+    />
   );
 }
 
@@ -44,11 +50,13 @@ function HumanBossLoadedScreen({
   snapshot,
   api,
   reload,
+  error,
 }: {
   serverId: string;
   snapshot: HumanBossSnapshot;
   api: HumanBossApi;
   reload: () => Promise<void>;
+  error: string | null;
 }) {
   const [projectId, setProjectId] = useState<string | null>(null);
   const [newGoalTitle, setNewGoalTitle] = useState("");
@@ -95,6 +103,7 @@ function HumanBossLoadedScreen({
   return (
     <View style={styles.root}>
       <View style={styles.topbar}>
+        {error ? <Text style={styles.connectionError}>{error}</Text> : null}
         <View style={styles.tabs}>
           <ProjectTabs
             projects={snapshot.projects}
@@ -185,4 +194,5 @@ const styles = StyleSheet.create((theme) => ({
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
   muted: { color: theme.colors.foregroundMuted },
   error: { color: theme.colors.statusDanger },
+  connectionError: { color: theme.colors.statusDanger, paddingHorizontal: 10 },
 }));
