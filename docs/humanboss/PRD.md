@@ -1,449 +1,493 @@
 # HumanBoss 产品需求文档
 
-> 版本：1.1（local-first 方向校正版）<br>
-> 状态：草案，等待老板复核<br>
+> 版本：1.2（Paseo 原生层级 / 方案 B）<br>
+> 状态：架构方向已确认，等待老板复核书面规格<br>
 > 更新日期：2026-08-09<br>
 > 原型基线：`c4252c19e`，仅作为 Plane 集成技术原型保留，不作为 V1 产品基线
 
-## 1. 产品定位
+## 1. 一句话定义
 
-HumanBoss 是 Paseo 之上的本地“老板工作台”。老板按 Project 和 Task 管理目标，外部 Agent 继续通过 Paseo 完成讨论、规划、编码、验证和集成。
+HumanBoss 是 Paseo 的任务控制层。它不重新管理 Project、Workspace、Agent 或对话，只增加 Paseo 当前缺少的 Task、依赖、Plan 进度、老板待办、自动调度以及表格/Gantt 组合视图。
 
-HumanBoss 解决多项目、多任务和多会话带来的认知切换问题：老板不需要一直盯着 Agent，也不需要回来后重读全部聊天；打开 Project 后即可看到 Task、`plan.md` 进度、当前会话、Worktree、等待原因和下一步操作。
+## 2. 已确认方向
 
-HumanBoss 保持薄层：
+| 决策                                                    | 状态   | 产品影响                                                         |
+| ------------------------------------------------------- | ------ | ---------------------------------------------------------------- |
+| 采用方案 B：Task 是薄调度记录，Workspace 是实际执行环境 | 已确认 | Task 可以在 Workspace 创建前存在，但执行时复用 Paseo Workspace   |
+| Project 直接使用 Paseo Project Registry                 | 已确认 | HumanBoss 不再创建、复制或绑定第二套 Project                     |
+| Workspace、Worktree、Agent session 和对话直接使用 Paseo | 已确认 | HumanBoss 只保存 ID 关联和 Paseo 没有的任务策略                  |
+| Tasks 是独立全宽控制中心                                | 已确认 | 不在 Tasks 页面右侧重复嵌入 `WorkspaceScreen`                    |
+| 点击 Task 跳转到现有 Paseo Workspace/Agent 页面         | 已确认 | 对话、终端、文件和浏览器继续使用 Paseo 原页面                    |
+| 不限制 Provider                                         | 已确认 | 复用 Paseo 的 Provider、Model、Mode 和 Feature 控件              |
+| 优先使用 Paseo 现有能力并保持少量改动                   | 已确认 | 不修改 Provider、AgentManager、Workspace persistence 和 protocol |
+| Plane 只作为界面参考和未来可选 Connector                | 已确认 | V1 不部署 Plane，也不要求 Plane Token                            |
+| 普通 Task 默认使用独立 Worktree                         | 已确认 | 不同 Task 默认隔离代码环境                                       |
+| 默认不自动合入主线                                      | 已确认 | Task 完成后先由老板验收                                          |
+| 前置任务完成表示已经成功合入目标主线                    | 已确认 | 后置 Task 此时才创建 Worktree 并执行                             |
+| 同一 Task 任一时刻只有一个写入 Agent                    | 已确认 | 问询 Agent 默认只读，接管后才能修改                              |
+| 工作流深度由 Agent 的 skill/rules 判断                  | 已确认 | HumanBoss 不增加固定 PRD/Plan 审批引擎                           |
 
-- 不重新实现 Paseo 的 Agent runtime、聊天、终端、文件、浏览器和 Worktree；
-- 不把复杂任务强制塞进固定审批状态机；
-- 不把 `plan.md` checklist 复制成独立 Subtask 数据库；
-- 不要求老板预填 PRD、验收标准、测试计划或运行命令；
-- 不要求 Plane、账号、API Token 或其他工单系统才能完成核心流程。
+## 3. 为什么 Workspace 看起来像 Task，但不能完全等同
 
-## 2. 已确认产品决策
-
-| 决策                                                 | 来源     | 状态       | 影响                                                      |
-| ---------------------------------------------------- | -------- | ---------- | --------------------------------------------------------- |
-| Paseo 是代码底座，HumanBoss 尽量以隔离模块扩展       | 老板确认 | 已确认     | 不重写 Agent/runtime，不大改 Paseo core                   |
-| Plane 只作为界面和工单交互参考                       | 老板确认 | 已确认     | V1 不部署 Plane、不要求 Plane API；以后可做可选 Connector |
-| HumanBoss 本地存储是 Project 和 Task 的事实来源      | 方向校正 | 待老板复核 | 首次启动可离线创建 Project 和 Task                        |
-| V1 只启动 Codex Agent                                | 老板确认 | 已确认     | Provider 选择不进入 V1 UI                                 |
-| 工作流深度由 Agent 的 skill/rules 判断               | 老板确认 | 已确认     | HumanBoss 不实现复杂度审批引擎                            |
-| 同一 Task 任一时刻只有一个写入 Agent                 | 老板确认 | 已确认     | 问询 Agent 默认只读，需要接管才能修改                     |
-| 不同 Task 默认创建不同 Worktree                      | 老板确认 | 已确认     | 并行任务文件和分支隔离                                    |
-| 默认不自动合入主线                                   | 老板确认 | 已确认     | Task 完成后停在 `reviewable`                              |
-| `afterTaskMerged` 的完成含义是前置 Task 成功合入主线 | 老板确认 | 已确认     | 后置 Task 此时才创建 Worktree 并执行                      |
-| Project 使用顶部 Tab；任务使用表格展示               | 老板确认 | 已确认     | 沿用方案 A 的单页工作台                                   |
-| Agent 和老板收件箱不设置固定数量上限                 | 老板确认 | 已确认     | UI 通过筛选和状态组织并行工作                             |
-
-## 3. 要解决的问题
-
-### 3.1 复杂任务执行偏差
-
-复杂任务通常经过讨论、PRD 和 Plan 后执行，但很多产品细节只能在看到真实结果时判断。HumanBoss 必须让 Agent 在关键节点提供可运行结果，而不是等全部完成后才暴露偏差。
-
-### 3.2 多任务切换成本
-
-人在等待 Agent 时会启动其他任务。HumanBoss 必须持久展示目标、进度、当前执行权、等待原因和验收入口，降低恢复上下文的成本。
-
-### 3.3 会话上下文与代码状态不同
-
-同一 Agent 保留自己的会话上下文。不同 Agent 不共享完整聊天，但可以读取同一 Worktree 的代码、Git 状态和任务文档。HumanBoss 必须支持停止 A 后把写入权交给已经理解问题的 B。
-
-### 3.4 并行和依赖需要明确语义
-
-无依赖 Task 使用独立 Worktree 并行。有依赖 Task 必须等待前置 Task 成功进入主线，再从最新主线创建 Worktree。
-
-### 3.5 进度必须来自真实计划
-
-HumanBoss 展示 `plan.md` 中哪些步骤已勾选、哪些尚未完成、当前 Agent 在做什么和是否需要老板判断，不使用控制器推测的完成百分比。
-
-## 4. 外部依赖与首次运行结论
-
-| 依赖        | 分类                      | 用途                                       | 核心必需 | 首次配置                    | 不可用时                                   |
-| ----------- | ------------------------- | ------------------------------------------ | -------- | --------------------------- | ------------------------------------------ |
-| Paseo       | 代码底座                  | Workspace、Worktree、Agent、会话和实时输出 | 是       | 开发模式启动本地 daemon     | HumanBoss 显示 daemon 不可用，不丢本地数据 |
-| Codex CLI   | 必要依赖                  | V1 唯一执行 Agent                          | 是       | 本机已安装并完成 Codex 登录 | 创建会话失败并给出恢复说明                 |
-| Git         | 必要依赖                  | Project、分支、Worktree 和集成验证         | 是       | 选择本地 Git repo           | 拒绝创建 Project 并显示具体原因            |
-| Node.js/npm | 开发依赖                  | 从源码启动 Paseo 和 HumanBoss              | 开发时是 | 安装仓库依赖                | 无法从源码运行                             |
-| Plane       | 可选 Connector，V1 不实现 | 未来同步外部 Project/Work Item             | 否       | 无                          | 核心流程不受影响                           |
-
-开发版默认启动不要求任何 `PLANE_*` 环境变量，也不要求老板部署额外工单服务。
-
-## 5. 首次使用路径
-
-### 5.1 从全新本地状态启动
-
-开发者在仓库根目录分别启动：
-
-```bash
-npm run dev:server
-npm run dev:humanboss
-npm run dev:app
-```
-
-`dev:humanboss` 默认连接 `ws://127.0.0.1:6768`，监听 `127.0.0.1:6771`，数据写入当前开发 `PASEO_HOME`。不需要额外环境变量。
-
-### 5.2 页面首次打开
-
-1. HumanBoss 显示空状态和“添加本地项目”；
-2. 老板选择或输入本地 Git repo 路径；
-3. HumanBoss 自动识别项目名和主线分支，并允许老板修正；
-4. HumanBoss 通过 Paseo 打开或复用 Project Workspace；
-5. Project 成为顶部 Tab；
-6. 老板点击“新目标”，只输入自然语言目标和可选启动策略；
-7. HumanBoss 本地创建 Task；
-8. 普通 Task 创建独立 Worktree，随后创建 Codex 讨论 Agent；
-9. 右侧立即打开 Paseo 会话，显示真实输出。
-
-老板不输入运行、测试、预览或验收命令。这些内容由 Agent 在实现后写入 `review.md` 并在会话中说明。
-
-### 5.3 首次运行失败和恢复
-
-| 失败                 | 页面反馈                                 | 恢复方式                   |
-| -------------------- | ---------------------------------------- | -------------------------- |
-| Paseo daemon 不可用  | 保留本地 Project/Task，显示连接错误      | 启动 daemon 后重试         |
-| 路径不是 Git repo    | 不创建 Project，显示被检查的路径         | 选择正确 repo              |
-| 无法识别主线         | 显示候选分支并要求选择                   | 老板选择已有分支           |
-| Codex 未安装或未登录 | Task 保留为失败状态，显示 Agent 创建错误 | 完成 Codex 安装/登录后重试 |
-| Worktree 创建失败    | Task 保留且不授予写入权                  | 处理 Git 错误后重试        |
-
-## 6. V1 目标与非目标
-
-### 6.1 Walking Skeleton 目标
-
-第一验收门只证明以下真实链路：
+Paseo 当前层级为：
 
 ```text
-创建本地 Project
-→ 创建本地 Task
-→ Paseo 创建真实 Worktree
-→ Paseo 启动真实 Codex 讨论会话
-→ HumanBoss 打开会话并显示实时输出
+Project：一个长期项目根
+└── Workspace：一个具体 cwd / checkout / Worktree
+    ├── Agent session A：一段独立对话
+    ├── Agent session B：另一段独立对话
+    ├── Terminal
+    └── Files / Browser
 ```
 
-老板亲自跑通前，不继续迁移依赖调度、接管和自动集成。
+在普通编码任务中，一个 Workspace 往往对应一个 Task，所以两者看起来相同。但仍有四个差异：
 
-### 6.2 V1 目标
+1. Paseo 的本地主分支 Workspace、临时终端 Workspace 不一定是 HumanBoss Task；
+2. `afterTaskMerged` Task 在等待依赖时必须可见，但此时按已确认规则不能创建 Worktree Workspace；
+3. 同一 Task 可以在一个 Workspace 中拥有多个 Agent session；
+4. Task 可以先讨论和规划，之后才获得正式执行 Workspace。
 
-- 多个本地 Project 使用顶部 Tab 切换；
-- Project 下使用表格查看 Task、阶段、Plan、依赖、Agent、分支和更新时间；
-- `plan.md` checklist 直接投影为 Task 进度；
-- 新目标从 Agent 对话开始，由 Agent 决定讨论、PRD、Plan 和执行深度；
-- PRD 和 Plan 生成后可以保持规划状态，不要求立即执行；
-- 支持开始、暂停、恢复、问询和 A→B 接管；
-- 不同 Task 默认使用不同 Worktree；
-- 默认不自动合入；可选自动合入使用独立 Integration Agent；
-- 支持 `afterTaskMerged` 依赖调度；
-- Agent 在需要老板检查时提供命令、URL、步骤和已知限制；
-- sidecar 和 App 重启后恢复本地 Project、Task、策略和会话映射。
+因此 V1 使用以下关系：
 
-### 6.3 非目标
+```text
+Paseo Project
+├── HumanBoss Task A
+│   ├── executionWorkspaceId → Paseo Worktree Workspace
+│   ├── activeWriterAgentId → 当前执行会话
+│   └── agentIds → 执行、问询和历史会话
+└── HumanBoss Task B
+    ├── executionWorkspaceId = null（等待依赖）
+    └── planningAgentId → 可选的规划会话
+```
 
-V1 不实现：
+Workspace 是 Task 的执行载体，不是 Task 本身的唯一身份。
 
-- Plane、OpenProject 或其他外部工单系统的运行时集成；
-- 另一套完整传统项目管理平台；
-- 固定的“需求确认 → 方案审批 → Plan 审批”工作流引擎；
-- Review Packet、提交预览、决策请求或执行台等独立对象；
-- 把每个 checklist 项强制映射为 Agent、工单或 Worktree；
-- Agent 自动共享或合并聊天上下文；
-- 自动合并所有 Task；
-- 复杂甘特排期、工时估算和资源上限；
-- 多用户、云托管和权限系统；
-- 修改 Paseo Provider、AgentManager、Workspace protocol 或 relay；
-- 自动迁移 Plane 原型期间产生的 HumanBoss state。
+## 4. 产品要解决的问题
 
-## 7. 系统角色与事实来源
+### 4.1 多项目、多任务切换
 
-### 7.1 角色分工
+老板在 Paseo 中已经能打开 Project、Workspace 和 Agent，但缺少跨 Project 的任务总览：哪些正在执行、哪些等待依赖、哪些需要老板、哪些已经有成品可验收。
 
-| 角色         | 负责                                                      |
-| ------------ | --------------------------------------------------------- |
-| 老板         | 提目标、讨论、体验成品、调整 Plan、决定暂停、接管和合入   |
-| HumanBoss    | 本地 Project/Task、状态投影、调度策略、写入权和集成队列   |
-| Paseo        | Workspace、Worktree、Agent、对话、终端、文件和运行状态    |
-| Agent        | 判断复杂度、追问、维护 PRD/Plan、实现、验证和提供验收方式 |
-| Git/任务文件 | 代码、分支、HEAD、PRD、Plan、Assumptions 和 Review        |
+### 4.2 Agent 执行时间长，方向需要中途校正
 
-### 7.2 数据归属
+HumanBoss 必须把 `plan.md`、当前阶段和验收方式投影到 Task，而不是只显示 Agent 是否运行。老板可以先去处理其他任务，回来后快速恢复上下文。
 
-| 数据                                           | 唯一事实来源         | HumanBoss 的处理                     |
-| ---------------------------------------------- | -------------------- | ------------------------------------ |
-| Project、Task、标题和目标描述                  | HumanBoss 本地 Store | 创建、更新和展示                     |
-| 启动策略、依赖、人工暂停、写入 Agent、自动集成 | HumanBoss 本地 Store | 原子持久化并在重启后对账             |
-| Workspace、Worktree、Agent、对话和运行状态     | Paseo                | 保存不透明 ID 并订阅状态，不复制聊天 |
-| 代码、分支、HEAD 和 dirty 状态                 | Git/Workspace        | 读取并用于接管和集成保护             |
-| PRD、Plan、Assumptions、Review                 | Task 文件            | 解析并投影，不维护平行字段           |
+### 4.3 Workspace 解决代码隔离，不解决任务调度
 
-Plane Connector 未来只能保存可选外部映射，不得重新成为本地核心流程的事实来源。
+Paseo 可以创建 Worktree，但不知道 Task B 应等待 Task A 合入，也不知道哪个 Agent 当前拥有修改权。HumanBoss 只补这一层调度语义。
 
-## 8. 核心对象
+### 4.4 多会话需要明确执行权
 
-### 8.1 Project
+同一 Workspace 中可以存在多个 Agent session。老板可以在 B 中问询而不停止 A；如果决定让 B 修改，则先停止 A，再把写入权转移给 B。
 
-本地 Project 至少保存：
+## 5. 复用 Paseo 与 HumanBoss 新增能力
 
-- 不透明 `id`；
-- 显示名称；
-- 短标识 `identifier`；
-- 本地 Git repo 路径；
-- 主线分支；
-- Paseo server ID；
-- Project planning Workspace ID；
-- Integration lock；
-- 创建和更新时间。
+### 5.1 完全复用 Paseo
 
-Project 由 HumanBoss 创建，不需要先存在于外部系统。
+| 能力                           | Paseo 事实来源            | HumanBoss 行为               |
+| ------------------------------ | ------------------------- | ---------------------------- |
+| Project                        | Project Registry          | 读取并筛选，不复制           |
+| Project 路径和名称             | Project Registry          | 直接显示                     |
+| Workspace / Worktree           | Workspace Registry        | 请求创建并保存 `workspaceId` |
+| 分支、cwd、Git 状态            | Workspace / Git runtime   | 读取并用于状态和集成保护     |
+| Provider、Model、Mode、Feature | Paseo Provider UI/runtime | 复用现有控件和启动配置       |
+| Agent session                  | Paseo Agent runtime       | 保存关联 ID，不复制对话      |
+| 对话、权限、文件、终端、浏览器 | Paseo Workspace 页面      | 点击 Task 后跳转使用         |
+| Workspace scripts 和服务       | Paseo Workspace           | Task 验收时直接使用          |
 
-### 8.2 Task
+### 5.2 HumanBoss 只新增
 
-本地 Task 至少保存：
+- Task 薄记录；
+- Task 与 Paseo Project、Workspace、Agent 的关联；
+- `plan.md` checklist 进度；
+- Task 依赖和启动策略；
+- 当前写入 Agent；
+- 人工暂停和恢复；
+- 待老板原因；
+- 可选自动集成；
+- 多维表格、Gantt 和待我处理视图；
+- Workspace 页面上的轻量 Task 状态入口。
 
-- 不透明 `id`；
-- `projectId`；
-- 标题和可选目标描述；
-- `startPolicy`；
-- `manualPaused`；
-- planning Workspace ID；
-- task Worktree Workspace ID、目录和分支；
-- Agent ID 列表；
-- `activeWriterAgentId`；
-- artifact 路径；
-- `autoMerge`；
-- Integration Job ID；
-- 最近错误和更新时间。
+## 6. 数据归属
 
-### 8.3 SessionBinding
+| 数据                                     | 唯一事实来源    | HumanBoss 是否保存                              |
+| ---------------------------------------- | --------------- | ----------------------------------------------- |
+| Project ID、名称、路径、类型             | Paseo           | 否，只保存引用                                  |
+| Workspace ID、cwd、Worktree、分支        | Paseo           | 只保存关联 ID                                   |
+| Provider、Model、Mode                    | Paseo Agent     | Task 可保存自动启动所需配置快照，不重新定义选项 |
+| Agent 对话和运行状态                     | Paseo           | 只保存 Agent ID 关联                            |
+| Task 标题、描述、优先级、标签            | HumanBoss       | 是                                              |
+| Task 起止日期和依赖                      | HumanBoss       | 是                                              |
+| 启动策略、人工暂停、写入 Agent、自动集成 | HumanBoss       | 是                                              |
+| PRD、Plan、Assumptions、Review           | Task 文件       | 只解析和投影                                    |
+| 代码、HEAD、dirty 状态                   | Git / Workspace | 否                                              |
 
-SessionBinding 关联 Task 和 Paseo Agent：
+HumanBoss 不复制 Paseo snapshot，也不尝试在本地重建 Project、Workspace 或 Agent 状态。
 
-- Agent ID；
-- Workspace ID；
-- 用途：`discussion`、`inquiry`、`execution` 或 `integration`；
-- 创建时间和最近活动时间。
+## 7. 核心对象
 
-不同 Session 不共享完整会话上下文。
+### 7.1 TaskRecord
 
-### 8.4 ArtifactSet
+V1 的 TaskRecord 是独立于 Workspace 的薄记录：
 
-HumanBoss 读取：
+```ts
+interface TaskRecord {
+  id: string;
+  title: string;
+  description: string | null;
+  projectId: string;
+
+  executionWorkspaceId: string | null;
+  planningAgentId: string | null;
+  agentIds: string[];
+  activeWriterAgentId: string | null;
+  launchConfig: AgentLaunchConfigSnapshot;
+
+  startPolicy: StartPolicy;
+  manualPaused: boolean;
+  autoMerge: boolean;
+  integrationJobId: string | null;
+
+  priority: "none" | "low" | "medium" | "high" | "urgent";
+  labels: string[];
+  plannedStart: string | null;
+  plannedEnd: string | null;
+
+  artifactDirectory: string;
+  lastError: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+```
+
+TaskRecord 不保存 repoPath、Project 名称、Workspace cwd、分支或 Agent 对话。
+
+`AgentLaunchConfigSnapshot` 是从 Paseo 创建界面取得的 Provider、Model、Mode、thinking 和 feature 配置快照。HumanBoss 只保存并原样交回 Paseo，用于失败重试或依赖解除后的自动启动，不解释 Provider-specific 字段。
+
+### 7.2 StartPolicy
+
+```ts
+type StartPolicy =
+  | { kind: "immediate" }
+  | { kind: "manual" }
+  | { kind: "afterTaskMerged"; predecessorTaskId: string };
+```
+
+### 7.3 ProjectTaskPolicy
+
+只有 Paseo Project 缺失且 HumanBoss 调度真正需要的字段才进入 ProjectTaskPolicy：
+
+```ts
+interface ProjectTaskPolicy {
+  projectId: string;
+  targetBranch: string;
+  integrationLockJobId: string | null;
+}
+```
+
+不保存 Project 名称、路径或图标。
+
+### 7.4 Session 关系
+
+Agent session 就是用户理解的独立会话。Task 可以关联多个 Agent：
+
+- `planningAgentId`：Worktree 创建前的可选讨论/规划会话；
+- `activeWriterAgentId`：当前唯一允许继续修改的会话；
+- 其他 `agentIds`：问询或历史会话。
+
+Agent 的 Provider、Model、Workspace 和 timeline 仍以 Paseo 为准。
+
+## 8. Task 阶段
+
+HumanBoss 根据 Task 策略、Paseo Agent/Workspace、Git 和 Task 文件投影阶段：
+
+| 阶段                 | 老板看到的含义                         |
+| -------------------- | -------------------------------------- |
+| `discussing`         | 正在讨论目标，还没有稳定 Plan          |
+| `planned`            | 已有 Plan，等待老板或启动条件          |
+| `waiting_dependency` | 前置 Task 尚未合入目标主线             |
+| `paused`             | 老板手动暂停，自动事件不能覆盖         |
+| `executing`          | 当前写入 Agent 正在执行                |
+| `needs_boss`         | 需要产品判断、权限、冲突处理或恢复操作 |
+| `reviewable`         | 已有可运行或可审阅结果                 |
+| `integrating`        | Integration Agent 等待或正在合入       |
+| `merged`             | Task 对应 commit 已确认进入目标主线    |
+| `failed`             | 执行或集成失败且无法自动继续           |
+
+这些阶段是投影，不是要求老板逐个点击的审批门。
+
+## 9. Tasks 全宽控制中心
+
+### 9.1 入口和导航
+
+- Paseo 左侧现有 Project/Workspace 结构保持不变；
+- 新增顶层 `Tasks` 入口；
+- Tasks 页面全宽显示任务视图，不嵌入 `WorkspaceScreen`；
+- 点击已有执行 Workspace 的 Task，跳转到 Paseo 现有 Workspace 页面；
+- 如果 Task 有当前执行 Agent，则同时打开对应 Agent tab；
+- 等待依赖、尚无 Workspace 的 Task 打开轻量 Task 详情和规划会话入口。
+
+### 9.2 表格视图
+
+默认列：
+
+- Task；
+- Project；
+- 阶段；
+- Plan 完成数；
+- 依赖；
+- 当前写入 Agent；
+- Workspace / 分支；
+- Provider；
+- 优先级；
+- 计划起止时间；
+- 最近更新时间；
+- 待老板标识。
+
+V1 支持：
+
+- 排序；
+- 多条件筛选；
+- 按 Project、阶段、优先级分组；
+- 列显示/隐藏；
+- `全部`、`待我处理`、`运行中`、`等待依赖` 保存视图；
+- 行内修改 HumanBoss 自有字段；
+- Paseo 和 Git 字段只读，点击后跳转到事实来源。
+
+### 9.3 Gantt 视图
+
+Gantt 使用 `plannedStart`、`plannedEnd` 和 Task 依赖生成：
+
+- Project 分组；
+- Task 时间条；
+- 前置依赖线；
+- 当前阶段和延期标识；
+- 点击任务打开 Paseo Workspace 或 Task 详情；
+- 调整日期只修改 HumanBoss 的计划字段，不修改 Workspace 或 Agent。
+
+V1 的 Gantt 用于直观查看和调整任务计划，不做工时、资源容量和关键路径计算。
+
+### 9.4 UI 实现边界
+
+优先复用 Paseo 的主题、按钮、筛选、弹层、导航和状态组件。表格/Gantt 如果现有组件不足，可以在 Web/Electron 路由内引入隔离的开源 UI 组件，但不得部署另一套后端或建立第二个事实源。
+
+具体组件在首次交互原型阶段确认；引入新依赖前单独说明用途、版本、替代方案和影响。
+
+## 10. 创建 Task
+
+### 10.1 普通 Task
+
+```text
+Tasks → 新任务
+→ 选择现有 Paseo Project
+→ 输入自然语言目标
+→ 复用 Paseo 的 Isolation / Branch / Provider / Model / Mode 控件
+→ HumanBoss 创建 TaskRecord
+→ Paseo 创建 Workspace / Worktree
+→ Paseo 创建第一个 Agent session
+→ HumanBoss 保存关联
+→ 跳转到现有 Workspace / Agent 页面
+```
+
+HumanBoss 不实现新的 Project 添加页面、Provider 选择器或聊天输入框。
+
+### 10.2 工作流深度
+
+Agent 的初始规则要求：
+
+- 高影响歧义先询问；
+- 复杂任务先讨论，维护 PRD 和 Plan；
+- 简单且可逆的任务简短说明后继续或直接执行；
+- 维护 `plan.md` checklist；
+- 到达可检查阶段时更新 `review.md`；
+- 老板暂停后不自行恢复。
+
+HumanBoss 不根据标题长度或表单字段自行判断复杂度。
+
+### 10.3 等待依赖的 Task
+
+`afterTaskMerged` Task 创建时：
+
+1. 先保存 TaskRecord，`executionWorkspaceId=null`；
+2. 可以在老板选择的现有 Project Workspace 中启动 plan-mode 规划 Agent；
+3. 不创建执行 Worktree，也不设置 `activeWriterAgentId`；规划 Agent 使用 Paseo plan mode 和任务规则，要求不修改代码；
+4. 前置 Task 成功进入目标主线后，从最新主线创建 Worktree Workspace；
+5. 使用创建 Task 时选择并保存的 Paseo 启动配置创建执行 Agent；
+6. 更新 `executionWorkspaceId` 和 `activeWriterAgentId`。
+
+如果老板手动暂停，依赖满足也不能自动启动。
+
+Paseo plan mode 不是文件系统硬沙箱。HumanBoss 必须明确显示这一限制，并监测规划 Workspace 的 Git 变化；如果规划 Agent 产生代码修改，Task 进入 `needs_boss`，不能自动把这些修改带入后续执行 Worktree。
+
+## 11. 多会话、问询和接管
+
+### 11.1 只问问题
+
+Task 的执行 Agent A 运行时，老板可以在同一 Workspace 新建 Agent session B。B 读取代码、Git、PRD 和 Plan 后回答，不停止 A，也不获得写入权。
+
+### 11.2 让 B 修改
+
+```text
+老板在 B 中确认需要调整
+→ 请求 Paseo 停止 A 当前回合
+→ 等待 A 确认不再写入
+→ 原子转移 activeWriterAgentId
+→ 把老板修改要求和恢复提示发送给 B
+→ B 在自己的 Agent tab 中继续
+→ A 保留为历史会话
+```
+
+停止失败时不得转移写入权。
+
+### 11.3 暂停和恢复
+
+暂停设置 `manualPaused=true` 并停止当前 Agent 回合。恢复时清除人工暂停，并要求选中的 Agent 重新读取 PRD、Plan、Assumptions 和实际 Git 状态。
+
+## 12. Plan、Review 和老板判断
+
+HumanBoss 读取 Task Worktree 或 artifact 目录中的：
 
 - `PRD.md`；
 - `plan.md`；
 - `assumptions.md`；
 - `review.md`。
 
-文件优先从 Task Worktree 读取；等待依赖、Worktree 尚未创建时从 HumanBoss task artifact 目录读取。
+`plan.md` checkbox 仍由文件决定，HumanBoss 不创建平行 Subtask 数据库。
 
-### 8.5 IntegrationJob
+Agent 到达可验收阶段时必须在 `review.md` 和会话中提供：
 
-IntegrationJob 保存 Task、Project、源分支、源 commit、基线 commit、Integration Agent、状态、merge commit、错误和时间戳。
-
-## 9. Task 阶段
-
-HumanBoss 根据本地策略、Paseo、Git、Artifact 和 Integration Job 投影阶段：
-
-| 阶段                 | 含义                                   |
-| -------------------- | -------------------------------------- |
-| `discussing`         | Agent 正在讨论或尚未形成可执行 Plan    |
-| `planned`            | 已有 Plan，等待老板或启动策略          |
-| `waiting_dependency` | 等待前置 Task 成功合入主线             |
-| `paused`             | 老板手动暂停，优先级高于自动触发       |
-| `executing`          | 当前写入 Agent 正在执行                |
-| `needs_boss`         | Agent 明确需要产品判断、权限或冲突处理 |
-| `reviewable`         | 有可检查结果，等待老板验收或合入       |
-| `integrating`        | Integration Job 等待或正在合入         |
-| `merged`             | Task commit 已确认进入主线             |
-| `failed`             | 执行或集成失败且无法自动继续           |
-
-阶段不是老板逐个点击的门禁。V1 没有“设为就绪”。
-
-## 10. Project 和新目标流程
-
-### 10.1 添加本地 Project
-
-老板提供 repo 路径。HumanBoss 使用 Git 验证仓库，自动推断名称、标识和主线，调用 Paseo 打开或复用 Project Workspace，然后原子保存 Project。
-
-重复添加同一 repo 应返回现有 Project，而不是创建重复记录。
-
-### 10.2 创建目标
-
-老板只输入自然语言目标、启动策略和是否自动合入。HumanBoss：
-
-1. 本地生成 Task ID 并持久化 Task；
-2. 对 `immediate` 或 `manual` 创建独立 Worktree；
-3. 对 `afterTaskMerged` 只使用 Project planning Workspace，不提前创建 Worktree；
-4. 通过 Paseo 创建 Codex 讨论 Agent；
-5. 把目标、Project 规则和 HumanBoss 执行规则发送给 Agent；
-6. 右侧打开该 Agent 会话。
-
-### 10.3 Agent 自主决定流程深度
-
-初始规则要求 Agent：
-
-- 对高影响歧义先提问；
-- 对复杂任务先讨论并形成 PRD 和 Plan；
-- 对简单、明确、可逆的任务简短说明后继续或直接执行；
-- 维护 `plan.md` checklist；
-- 需要老板体验时更新 `review.md`；
-- 老板暂停后不自行恢复。
-
-这些行为由 Codex skill/rules 和初始提示实现。HumanBoss 只观察并投影结果。
-
-### 10.4 启动策略
-
-| Policy            | 行为                                                       |
-| ----------------- | ---------------------------------------------------------- |
-| `immediate`       | 默认。Agent 按 skill/rules 判断是否讨论、规划或直接执行    |
-| `manual`          | Agent 可以讨论和维护文档，但老板点击“开始”前不进入编码执行 |
-| `afterTaskMerged` | 先讨论和规划；前置 Task 合入主线后创建 Worktree 并自动执行 |
-
-## 11. Workspace、Worktree 和写入权
-
-- 普通 Task 创建时从 Project 主线建立独立 Paseo Worktree Workspace；
-- `afterTaskMerged` 在依赖满足前不创建长期 Worktree；
-- Worktree 由 Paseo 创建、显示和归档，HumanBoss 不直接运行 `git worktree`；
-- 任一 Task 任一时刻只有一个 `activeWriterAgentId`；
-- 问询 Agent 默认不获得写入权；
-- 写入 Agent 停止并确认结束写入后，另一 Agent 才能接管；
-- 默认保留 Worktree 和分支，不自动合入或清理。
-
-## 12. 多会话、暂停和接管
-
-### 12.1 问询不打断执行
-
-执行 Agent A 工作时，老板可以新建问询 Agent B。B 读取 Task 文档、代码、Git 状态和 diff 后回答，不假装拥有 A 的完整聊天上下文，也不修改 Worktree。
-
-### 12.2 A→B 接管
-
-老板在 B 中决定修改时：
-
-1. HumanBoss 请求 Paseo 停止 A 当前回合并等待确认；
-2. 确认 A 不再写入；
-3. HumanBoss 将 `activeWriterAgentId` 从 A 原子转移到 B；
-4. 把老板修改要求和恢复提示发送给 B；
-5. B 在自己的会话中继续；
-6. A 保留为历史会话，不自动恢复。
-
-取消失败时不得转移写入权。
-
-### 12.3 暂停和恢复
-
-暂停同时取消当前 Agent 回合并设置 `manualPaused=true`。恢复清除人工暂停，并向老板选择的 Agent 发送重新读取 PRD、Plan、Assumptions 和 Git 状态的继续指令。
-
-## 13. Plan 投影与老板验收
-
-HumanBoss 解析 `plan.md` 的 GitHub-flavored checklist，展示原有层级、顺序、完成数、总数、当前未完成项和文件更新时间。Agent 修改文件后，页面通过文件监听和 SSE 更新。
-
-Agent 到达可检查阶段时，在 `review.md` 和会话中提供：
-
-- 工作目录；
+- Workspace 工作目录；
 - 运行或测试命令；
 - 可访问 URL；
-- 检查步骤；
+- 建议检查的问题；
 - 已知限制；
-- 希望老板回答的问题。
+- 希望老板决定的事项。
 
-老板的修改仍通过 Agent 会话完成。HumanBoss 不增加独立 Review Packet 或审批对象。
+## 13. 自动集成与依赖解锁
 
-## 14. 自动集成和依赖解锁
+- Task 默认停在 `reviewable`；
+- 只有显式开启 `autoMerge` 才创建独立 Integration Agent；
+- Integration Agent 复用 Paseo 支持的 Provider，不硬编码 Codex；
+- 同一 Project 的 Integration Job 使用单一 lock 串行执行；
+- 主线不干净、验证失败或有产品冲突时进入 `needs_boss`；
+- 只有 Git 验证 commit 已进入目标主线后才标记 `merged`；
+- HumanBoss 不 push、不部署。
 
-Task 默认停在 `reviewable`。启用 `autoMerge` 后，HumanBoss 创建独立 Integration Agent，并让它重新读取任务文档、branch diff、验证结果和最新主线。
+## 14. 本地架构和上游同步边界
 
-同一 Project 的 Integration Job 使用单一 merge lock 串行执行。主线不干净、验证失败或存在产品冲突时停止并进入 `needs_boss`。
+V1 继续使用隔离的 `packages/humanboss/` 本地控制层，保存 TaskRecord、策略和调度状态，并通过 Paseo client 读取/控制现有实体。
 
-`afterTaskMerged` 的前置完成只表示对应 commit 已进入 Project 主线。Plan 全部勾选、Agent 自报完成、`reviewable` 或尚未合入的 PR 都不能解除依赖。
+App 只新增：
 
-## 15. V1 界面
+- Tasks route；
+- Tasks 全宽控制中心；
+- 现有 Workspace 页面上的轻量 Task 状态入口；
+- 从 Task 跳转 Workspace/Agent 的路由连接。
 
-### 15.1 单页工作台
+禁止为了 HumanBoss 修改：
+
+- Paseo Project Registry；
+- Workspace persistence；
+- Agent Provider；
+- AgentManager；
+- `packages/protocol`；
+- 现有聊天、终端、文件和浏览器实现。
+
+以后需要移动端或 relay 访问 Task 时，再单独设计 capability-gated protocol；V1 不提前修改核心协议。
+
+## 15. 失败和恢复
+
+| 失败                       | HumanBoss 行为                                       |
+| -------------------------- | ---------------------------------------------------- |
+| Task 引用的 Project 已归档 | 显示失效 Project，不自动改绑                         |
+| Workspace 创建失败         | 保留 TaskRecord 和错误，允许重试                     |
+| Agent 创建失败             | 保留 Workspace/Task，允许从 Paseo 页面重新创建 Agent |
+| Workspace 被归档           | Task 保留，显示 Workspace 已归档并提供重建入口       |
+| Agent 被归档               | 历史关联保留，当前写入权清空                         |
+| Paseo 断线                 | 保留 Task 表格缓存，禁用运行时动作                   |
+| `plan.md` 缺失或解析失败   | 显示明确状态，不伪造进度                             |
+| 旧 Plane 原型 state        | 不自动迁移或删除，显示路径并由老板决定清理           |
+
+## 16. Walking Skeleton
+
+第一阶段只证明：
 
 ```text
-┌──────────────────────────────────────────────────────────────────────────┐
-│ Project A │ Project B │ + 添加项目          筛选：全部 / 待我处理 / 运行中 │
-├──────────────────────────────────────┬───────────────────────────────────┤
-│ + 新目标                             │ Paseo Workspace                   │
-│ 状态  Task  Plan  依赖  Agent  分支 │ Agent tabs                       │
-│ ...                                  │ 对话、文件、终端、浏览器          │
-├──────────────────────────────────────┤                                   │
-│ Task：Plan / PRD / review / 策略     │                                   │
-└──────────────────────────────────────┴───────────────────────────────────┘
+读取现有 Paseo Project
+→ 在 Tasks 全宽页面创建 Task
+→ 复用 Paseo 创建 Worktree Workspace 和任意已支持 Provider 的 Agent
+→ Task 行显示真实 Workspace/Agent 状态
+→ 点击 Task 跳转到现有 Workspace 和 Agent tab
 ```
 
-### 15.2 必须覆盖的状态
+Walking Skeleton 必须满足：
 
-- 全新空状态和添加本地 Project；
-- Project 已存在但暂无 Task；
-- 创建目标和 Agent 启动中；
-- 讨论、规划、执行、等待依赖、暂停、待老板、可验收和失败；
-- Paseo 或 HumanBoss sidecar 断线；
-- Task 存在但 Workspace/Agent 创建失败后的重试入口。
-
-### 15.3 UI 边界
-
-右侧复用 Paseo `WorkspaceScreen` 和 Agent tabs。HumanBoss 不复制消息渲染、输入框、权限询问、文件、终端或浏览器。
-
-## 16. 本地 sidecar 与上游边界
-
-V1 继续使用独立 `packages/humanboss/` sidecar，负责本地 Store、Paseo adapter、生命周期投影、artifact watcher、scheduler、writer lease、Integration queue 和 loopback HTTP/SSE。
-
-实现必须：
-
-- 将业务代码限制在 `packages/humanboss/` 和 `packages/app/src/humanboss/`；
-- App 上游只保留 host route、导航入口和必要 route builder；
-- 不修改 Provider、AgentManager、Workspace store 和 `packages/protocol`；
-- 不把 HumanBoss 字段加入 Paseo Agent 或 Workspace record；
-- 保持 HumanBoss sidecar 可以独立删除；
-- 不实现 Plane 原型 state 的兼容层或迁移器。
-
-## 17. 安全和故障边界
-
-- sidecar 只监听 loopback；
-- repo 路径在服务端通过 Git 检查，不信任浏览器输入；
-- 不在 state、日志、artifact 或 Agent prompt 中保存凭据；
-- API body 使用 Zod 验证，错误返回可恢复操作需要的信息；
-- sidecar 断线只影响 HumanBoss 区域，不卸载右侧已有 Paseo Workspace；
-- 自动集成只操作本地主线，不 push、不部署；
-- 不自动删除旧 Plane 原型 state。遇到不兼容 state 时显示文件路径，由老板决定清理。
-
-## 18. 验收门
-
-### 18.1 Walking Skeleton 验收
-
-- [ ] 不设置任何 `PLANE_*` 环境变量可以启动三个开发进程；
-- [ ] 空状态可以添加一个真实本地 Git Project；
-- [ ] HumanBoss 自动发现项目名称和主线，老板可以修正；
-- [ ] 创建目标后本地持久化 Task；
-- [ ] Paseo 创建独立真实 Worktree；
-- [ ] 启动真实 Codex 讨论 Agent；
-- [ ] 页面打开会话并显示真实输出；
-- [ ] sidecar 或 App 重启后 Project 和 Task 仍存在；
+- [ ] 不部署 Plane，不设置 `PLANE_*`；
+- [ ] 不创建第二套 Project；
+- [ ] Tasks 页面读取 Paseo 现有 Project；
+- [ ] 创建 Task 时复用 Paseo 的 Provider/Model/Mode/Isolation 选择；
+- [ ] 使用至少一个当前可用 Provider 创建真实 Agent；
+- [ ] Task 保存 Paseo Project、Workspace 和 Agent ID；
+- [ ] Task 行显示真实阶段和运行状态；
+- [ ] 点击 Task 跳转到现有 Workspace/Agent 页面；
+- [ ] Tasks 页面不嵌入第二套聊天 UI；
+- [ ] sidecar/App 重启后 Task 关联仍存在；
 - [ ] 老板亲自完成一次最短路径并确认方向。
 
-### 18.2 MVP 验收
+老板在这一阶段只判断：
 
+1. Tasks 全宽控制中心是否容易理解；
+2. 新建 Task 是否像 Paseo 原生功能，而不是第二套系统；
+3. 表格中哪些字段最有用；
+4. 点击跳转到 Workspace/Agent 是否自然；
+5. 是否进入 Plan、问询接管和依赖调度的后续实现。
+
+## 17. MVP 和 V1 验收
+
+### 17.1 MVP
+
+- [ ] 多维表格支持排序、筛选、分组和保存视图；
+- [ ] Gantt 显示日期和 Task 依赖；
 - [ ] `plan.md` checklist 实时投影；
-- [ ] Agent 能通过 `review.md` 给出运行和验收信息；
-- [ ] 暂停、恢复、问询和接管在真实 Codex 会话中可用；
-- [ ] 常见失败显示原因和重试入口；
-- [ ] 老板能用它管理至少两个真实 Task。
+- [ ] `review.md` 提供可直接体验的验收信息；
+- [ ] 暂停、恢复、问询和 A→B 接管可用；
+- [ ] 老板能管理至少两个真实 Task，并明显减少上下文恢复时间。
 
-### 18.3 V1 验收
+### 17.2 V1
 
-- [ ] 不同 Task 使用不同 Worktree；
-- [ ] `afterTaskMerged` 只在前置 Task 合入主线后创建 Worktree；
-- [ ] 默认 `reviewable`，自动合入只在显式开启时运行；
-- [ ] 同一 Project Integration Job 串行；
-- [ ] 重启恢复策略、写入权和 Integration lock；
-- [ ] 相关测试、类型检查、Lint、构建和核心冒烟通过；
-- [ ] 启动、配置和故障处理说明完整；
-- [ ] 不存在未披露的必要外部依赖；
+- [ ] 普通 Task 默认使用独立 Worktree；
+- [ ] `afterTaskMerged` 在前置 Task 合入前没有执行 Workspace；
+- [ ] 默认不合入，显式 `autoMerge` 才启动 Integration Agent；
+- [ ] Provider 不被 HumanBoss 限制；
+- [ ] 同一 Project 的 Integration Job 串行；
+- [ ] 重启恢复 Task、依赖、写入权和 Integration lock；
+- [ ] 相关测试、类型检查、Lint、构建和真实冒烟通过；
+- [ ] 不存在未披露的外部运行依赖；
 - [ ] 老板完成最终验收并接受剩余限制。
 
-## 19. V1 之后
+## 18. 非目标
 
-- Plane 可选 Connector；
-- 其他 Paseo Provider；
-- 远程和移动端 capability；
-- Forge Pull Request 集成；
-- 更丰富的跨项目视图和分析。
+V1 不实现：
+
+- 第二套 Project、Workspace 或 Agent 管理；
+- 第二套聊天、终端、文件或浏览器；
+- Plane、APITable、Teable 或 OpenProject 后端；
+- 固定 PRD/Plan 审批状态机；
+- 独立 Review Packet 对象；
+- 把每个 checklist 项映射为 Task；
+- 多用户和云端权限系统；
+- 复杂资源容量、工时和关键路径计算；
+- 自动合并所有任务；
+- Provider-specific 业务逻辑；
+- 旧 Plane 原型 state 兼容层。
+
+## 19. 待交互原型验证
+
+以下不影响方案 B 架构，但必须在正式实现前通过原型或 Walking Skeleton 判断：
+
+- 多维表格的默认列密度；
+- 表格与 Gantt 的切换位置；
+- 行内编辑和详情弹层的边界；
+- Workspace 页 Task 状态入口的位置；
+- 等待依赖且没有 Workspace 时的 Task 详情；
+- 是否引入隔离的 Web/Electron 表格或 Gantt 开源组件。

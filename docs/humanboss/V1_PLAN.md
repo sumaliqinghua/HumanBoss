@@ -1,5 +1,7 @@
 # HumanBoss Local-first V1 Implementation Plan
 
+> **暂停执行：** 本计划基于“HumanBoss 自建 Project、Codex-only、Tasks 页面嵌入 WorkspaceScreen”的旧模型，已被 2026-08-09 确认的方案 B 取代。当前只保留为历史草案，不得继续执行。新执行计划将在 [PRD.md](PRD.md) 1.2 书面规格经老板复核后重写。
+>
 > 阅读方式：老板只需要阅读“老板决策版”。分隔线后的内容是 Agent 执行清单，用于写代码、测试和提交，不要求老板理解其中的 Schema、API 或测试细节。
 
 ## 老板决策版
