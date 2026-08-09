@@ -49,10 +49,16 @@ export class SnapshotService {
     const sessions = (
       await Promise.all(workspaces.map((workspace) => this.paseo.listAgents(workspace.id)))
     ).flat();
-    const workspacesWithAgents = workspaces.map((workspace) => ({
-      ...workspace,
-      agents: sessions.filter((session) => session.workspaceId === workspace.id),
-    }));
+    const workspacesWithAgents = workspaces.map((workspace) => {
+      const snapshot = {
+        id: workspace.id,
+        title: workspace.title,
+        cwd: workspace.cwd,
+        agents: sessions.filter((session) => session.workspaceId === workspace.id),
+      };
+      if (workspace.projectId) Object.assign(snapshot, { projectId: workspace.projectId });
+      return snapshot;
+    });
     const phase = projectPhase(task, state, plan, sessions, planError);
     const snapshot: TaskSnapshot = {
       id: task.id,

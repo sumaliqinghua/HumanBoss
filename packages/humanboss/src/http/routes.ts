@@ -66,6 +66,7 @@ const TaskSchema = z.object({
 });
 const PlanItemBodySchema = PlanItemSetSchema;
 
+// oxlint-disable-next-line eslint(complexity)
 export async function handleApiRoute(
   request: IncomingMessage,
   response: ServerResponse,

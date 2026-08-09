@@ -31,8 +31,7 @@ export function TaskDetail({
           {milestone.items.map((item) => (
             <View key={item.id} style={styles.item}>
               <Text style={styles.itemText}>
-                {item.status === "done" ? "✓" : item.status === "waiting_boss" ? "!" : "○"}{" "}
-                {item.title}
+                {statusIcon(item.status)} {item.title}
               </Text>
               {item.status === "waiting_boss" ? (
                 <Text style={styles.acceptance}>{item.description ?? "等待老板验收"}</Text>
@@ -48,9 +47,7 @@ export function TaskDetail({
       ))}
       <Text style={styles.sectionTitle}>关联 Workspace</Text>
       {task.workspaces.map((workspace) => (
-        <Text key={workspace.id} onPress={() => onOpenWorkspace(workspace.id)} style={styles.link}>
-          ↗ {workspace.title} · {workspace.agents.length} 个会话
-        </Text>
+        <WorkspaceLink key={workspace.id} workspace={workspace} onOpenWorkspace={onOpenWorkspace} />
       ))}
       {task.workspaces.length === 0 ? (
         <Text style={styles.muted}>尚未创建执行 Workspace（可能处于规划或等待前置阶段）。</Text>
@@ -63,6 +60,30 @@ export function TaskDetail({
         </Text>
       ))}
     </View>
+  );
+}
+
+function statusIcon(status: string): string {
+  if (status === "done") return "✓";
+  if (status === "waiting_boss") return "!";
+  return "○";
+}
+
+function WorkspaceLink({
+  workspace,
+  onOpenWorkspace,
+}: {
+  workspace: HumanBossTask["workspaces"][number];
+  onOpenWorkspace: (id: string) => void;
+}) {
+  const open = React.useCallback(
+    () => onOpenWorkspace(workspace.id),
+    [onOpenWorkspace, workspace.id],
+  );
+  return (
+    <Text onPress={open} style={styles.link}>
+      ↗ {workspace.title} · {workspace.agents.length} 个会话
+    </Text>
   );
 }
 

@@ -205,13 +205,16 @@ export class PaseoDaemonAdapter implements PaseoGateway {
     const workspaces = await this.driver.fetchWorkspaces();
     return workspaces
       .filter((workspace) => !projectId || workspace.projectId === projectId)
-      .map((workspace) => ({
-        id: workspace.id,
-        title: workspace.title ?? workspace.name ?? workspace.id,
-        cwd: workspace.cwd,
-        ...(workspace.projectId ? { projectId: workspace.projectId } : {}),
-        agents: [],
-      }));
+      .map((workspace) => {
+        const snapshot: PaseoWorkspaceSnapshot = {
+          id: workspace.id,
+          title: workspace.title ?? workspace.name ?? workspace.id,
+          cwd: workspace.cwd,
+          agents: [],
+        };
+        if (workspace.projectId) snapshot.projectId = workspace.projectId;
+        return snapshot;
+      });
   }
 
   async listProjects(): Promise<PaseoProjectSnapshot[]> {
@@ -288,7 +291,11 @@ export class PaseoDaemonClientDriver implements PaseoDaemonDriver {
 
   async fetchProjects(): Promise<PaseoProjectSnapshot[]> {
     const result = await this.client.listProjects();
-    return result.projects.map((project) => ({ id: project.projectId, name: project.projectDisplayName, repoPath: project.projectRootPath }));
+    return result.projects.map((project) => ({
+      id: project.projectId,
+      name: project.projectDisplayName,
+      repoPath: project.projectRootPath,
+    }));
   }
 
   subscribeAgentUpdates(listener: (agent: PaseoAgentSnapshot) => void): () => void {

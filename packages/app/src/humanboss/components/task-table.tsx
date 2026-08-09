@@ -34,34 +34,48 @@ export function TaskTable({
         <Text style={styles.cell}>依赖</Text>
       </View>
       {tasks.map((task) => (
-        <Pressable
-          key={task.id}
-          testID={`task-row-${task.id}`}
-          onPress={() => onSelect(task.id)}
-          style={[styles.row, selectedId === task.id && styles.selected]}
-        >
-          <Text style={styles.task} numberOfLines={1}>
-            {task.title}
-          </Text>
-          <Text style={styles.cell}>{phaseLabels[task.phase]}</Text>
-          <Text style={styles.cell}>
-            {task.progress.completed}/{task.progress.total}
-          </Text>
-          <Text style={styles.cell}>{task.waitingBoss ? "待验收" : "—"}</Text>
-          <Text style={styles.cell}>{task.workspaces.length}</Text>
-          <Text style={styles.cell}>
-            {task.sessions.filter((session) => session.status === "running").length}/
-            {task.sessions.length}
-          </Text>
-          <Text style={styles.cell}>
-            {task.startPolicy.kind === "afterTaskMerged" ? "前置合入" : "—"}
-          </Text>
-        </Pressable>
+        <TaskRow key={task.id} task={task} selected={selectedId === task.id} onSelect={onSelect} />
       ))}
       {tasks.length === 0 ? (
         <Text style={styles.empty}>这个项目还没有 Task，点击右上角新目标开始。</Text>
       ) : null}
     </View>
+  );
+}
+
+function TaskRow({
+  task,
+  selected,
+  onSelect,
+}: {
+  task: HumanBossTask;
+  selected: boolean;
+  onSelect: (id: string) => void;
+}) {
+  const select = React.useCallback(() => onSelect(task.id), [onSelect, task.id]);
+  return (
+    <Pressable
+      testID={`task-row-${task.id}`}
+      onPress={select}
+      style={[styles.row, selected && styles.selected]}
+    >
+      <Text style={styles.task} numberOfLines={1}>
+        {task.title}
+      </Text>
+      <Text style={styles.cell}>{phaseLabels[task.phase]}</Text>
+      <Text style={styles.cell}>
+        {task.progress.completed}/{task.progress.total}
+      </Text>
+      <Text style={styles.cell}>{task.waitingBoss ? "待验收" : "—"}</Text>
+      <Text style={styles.cell}>{task.workspaces.length}</Text>
+      <Text style={styles.cell}>
+        {task.sessions.filter((session) => session.status === "running").length}/
+        {task.sessions.length}
+      </Text>
+      <Text style={styles.cell}>
+        {task.startPolicy.kind === "afterTaskMerged" ? "前置合入" : "—"}
+      </Text>
+    </Pressable>
   );
 }
 

@@ -83,19 +83,22 @@ function LoadedScreen({
     },
     [serverId],
   );
+  const selectProject = useCallback((id: string) => setProjectId(id), []);
+  const submitTask = useCallback(() => void createTask(), [createTask]);
+  const showTable = useCallback(() => setView("table"), []);
+  const showGantt = useCallback(() => setView("gantt"), []);
   return (
     <View style={styles.root}>
       <View style={styles.topbar}>
         <Text style={styles.heading}>Tasks</Text>
         <ScrollView horizontal style={styles.tabs} contentContainerStyle={styles.tabsContent}>
           {snapshot.projects.map((candidate) => (
-            <Pressable
+            <ProjectTab
               key={candidate.id}
-              onPress={() => setProjectId(candidate.id)}
-              style={[styles.tab, projectId === candidate.id && styles.activeTab]}
-            >
-              <Text style={styles.tabText}>{candidate.name}</Text>
-            </Pressable>
+              project={candidate}
+              active={projectId === candidate.id}
+              onSelect={selectProject}
+            />
           ))}
         </ScrollView>
         <TextInput
@@ -104,7 +107,7 @@ function LoadedScreen({
           placeholder="输入一个新目标"
           style={styles.input}
         />
-        <Pressable onPress={() => void createTask()} style={styles.primary}>
+        <Pressable onPress={submitTask} style={styles.primary}>
           <Text style={styles.primaryText}>＋ 新目标</Text>
         </Pressable>
       </View>
@@ -114,13 +117,13 @@ function LoadedScreen({
         </Text>
         <View style={styles.viewSwitch}>
           <Pressable
-            onPress={() => setView("table")}
+            onPress={showTable}
             style={[styles.switch, view === "table" && styles.switchActive]}
           >
             <Text style={styles.switchText}>表格</Text>
           </Pressable>
           <Pressable
-            onPress={() => setView("gantt")}
+            onPress={showGantt}
             style={[styles.switch, view === "gantt" && styles.switchActive]}
           >
             <Text style={styles.switchText}>甘特</Text>
@@ -140,6 +143,23 @@ function LoadedScreen({
   );
 }
 
+function ProjectTab({
+  project,
+  active,
+  onSelect,
+}: {
+  project: HumanBossSnapshot["projects"][number];
+  active: boolean;
+  onSelect: (id: string) => void;
+}) {
+  const select = useCallback(() => onSelect(project.id), [onSelect, project.id]);
+  return (
+    <Pressable onPress={select} style={[styles.tab, active && styles.activeTab]}>
+      <Text style={styles.tabText}>{project.name}</Text>
+    </Pressable>
+  );
+}
+
 function Gantt({
   tasks,
   onSelect,
@@ -151,24 +171,37 @@ function Gantt({
     <ScrollView style={styles.content}>
       <Text style={styles.ganttTitle}>Task 计划时间</Text>
       {tasks.map((task) => (
-        <Pressable key={task.id} onPress={() => onSelect(task.id)} style={styles.ganttRow}>
-          <Text style={styles.ganttTask}>{task.title}</Text>
-          <View style={styles.ganttTrack}>
-            <View
-              style={[
-                styles.ganttBar,
-                {
-                  width: `${Math.max(8, task.progress.total ? (task.progress.completed / task.progress.total) * 100 : 8)}%`,
-                },
-              ]}
-            />
-          </View>
-          <Text style={styles.ganttMeta}>
-            {task.progress.completed}/{task.progress.total}
-          </Text>
-        </Pressable>
+        <GanttRow key={task.id} task={task} onSelect={onSelect} />
       ))}
     </ScrollView>
+  );
+}
+
+function GanttRow({
+  task,
+  onSelect,
+}: {
+  task: HumanBossSnapshot["tasks"][number];
+  onSelect: (id: string) => void;
+}) {
+  const select = useCallback(() => onSelect(task.id), [onSelect, task.id]);
+  return (
+    <Pressable onPress={select} style={styles.ganttRow}>
+      <Text style={styles.ganttTask}>{task.title}</Text>
+      <View style={styles.ganttTrack}>
+        <View
+          style={[
+            styles.ganttBar,
+            {
+              width: `${Math.max(8, task.progress.total ? (task.progress.completed / task.progress.total) * 100 : 8)}%`,
+            },
+          ]}
+        />
+      </View>
+      <Text style={styles.ganttMeta}>
+        {task.progress.completed}/{task.progress.total}
+      </Text>
+    </Pressable>
   );
 }
 
