@@ -21,6 +21,7 @@ async function main(): Promise<void> {
 
   const artifacts = new ArtifactService({ artifactsRoot: config.artifactsRoot });
   const tasks = new TaskService(store, paseo, artifacts);
+  await tasks.syncPaseoProjects();
   const plans = new PlanService(store, artifacts);
   const snapshots = new SnapshotService(store, paseo);
   const http = createHumanBossHttpServer({

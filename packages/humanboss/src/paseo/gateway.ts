@@ -15,6 +15,12 @@ export interface PaseoWorkspaceSnapshot {
   agents: PaseoAgentSnapshot[];
 }
 
+export interface PaseoProjectSnapshot {
+  id: string;
+  name: string;
+  repoPath: string;
+}
+
 export type PaseoRuntimeEvent =
   | {
       type: "agent_update";
@@ -55,6 +61,7 @@ export interface PaseoGateway {
   send(agentId: string, prompt: string): Promise<void>;
   cancelAndWait(agentId: string): Promise<void>;
   getAgent(agentId: string): Promise<PaseoAgentSnapshot>;
+  listProjects(): Promise<PaseoProjectSnapshot[]>;
   listWorkspaces(projectId?: string): Promise<PaseoWorkspaceSnapshot[]>;
   listAgents(workspaceId: string): Promise<PaseoAgentSnapshot[]>;
   subscribe(listener: (event: PaseoRuntimeEvent) => void): () => void;

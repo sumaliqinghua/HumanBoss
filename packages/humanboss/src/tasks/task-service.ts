@@ -31,6 +31,26 @@ export class TaskService {
     return project;
   }
 
+  async syncPaseoProjects(): Promise<void> {
+    const paseoProjects = await this.paseo.listProjects();
+    if (paseoProjects.length === 0) return;
+    await this.store.mutate((state) => {
+      const now = new Date().toISOString();
+      for (const project of paseoProjects) {
+        const current = state.projects[project.id];
+        state.projects[project.id] = {
+          id: project.id,
+          name: project.name,
+          repoPath: project.repoPath,
+          mainBranch: current?.mainBranch ?? "main",
+          paseoServerId: current?.paseoServerId ?? "local",
+          createdAt: current?.createdAt ?? now,
+          updatedAt: now,
+        };
+      }
+    });
+  }
+
   async createTask(input: CreateTaskInput): Promise<{ taskId: string; workspaceId: string | null; agentId: string | null }> {
     const state = await this.store.read();
     const project = requireProject(state.projects[input.projectId], input.projectId);

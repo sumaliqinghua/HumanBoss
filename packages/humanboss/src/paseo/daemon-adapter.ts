@@ -4,6 +4,7 @@ import type {
   PaseoGateway,
   PaseoRuntimeEvent,
   PaseoWorkspaceSnapshot,
+  PaseoProjectSnapshot,
 } from "./gateway.js";
 
 interface DriverWorkspaceSnapshot {
@@ -56,6 +57,7 @@ export interface PaseoDaemonDriver {
   fetchAgent(agentId: string): Promise<PaseoAgentSnapshot | null>;
   fetchWorkspaces(): Promise<DriverWorkspaceSnapshot[]>;
   fetchAgents(): Promise<PaseoAgentSnapshot[]>;
+  fetchProjects(): Promise<PaseoProjectSnapshot[]>;
   subscribeAgentUpdates(listener: (agent: PaseoAgentSnapshot) => void): () => void;
   subscribe(listener: (event: PaseoRuntimeEvent) => void): () => void;
 }
@@ -212,6 +214,10 @@ export class PaseoDaemonAdapter implements PaseoGateway {
       }));
   }
 
+  async listProjects(): Promise<PaseoProjectSnapshot[]> {
+    return this.driver.fetchProjects();
+  }
+
   async listAgents(workspaceId: string): Promise<PaseoAgentSnapshot[]> {
     const agents = await this.driver.fetchAgents();
     return agents.filter((agent) => agent.workspaceId === workspaceId);
@@ -278,6 +284,11 @@ export class PaseoDaemonClientDriver implements PaseoDaemonDriver {
   async fetchAgents(): Promise<PaseoAgentSnapshot[]> {
     const result = await this.client.fetchAgents();
     return result.entries.map((entry) => mapAgent(entry.agent));
+  }
+
+  async fetchProjects(): Promise<PaseoProjectSnapshot[]> {
+    const result = await this.client.listProjects();
+    return result.projects.map((project) => ({ id: project.projectId, name: project.projectDisplayName, repoPath: project.projectRootPath }));
   }
 
   subscribeAgentUpdates(listener: (agent: PaseoAgentSnapshot) => void): () => void {
