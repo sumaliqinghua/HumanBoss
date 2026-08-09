@@ -10,8 +10,20 @@ import type { PlanService } from "../tasks/plan-service.js";
 
 export interface HumanBossHttpActions {
   snapshot(): Promise<unknown>;
-  createProject(input: { id: string; name: string; repoPath: string; mainBranch: string; paseoServerId: string }): Promise<unknown>;
-  createTask(input: { projectId: string; title: string; description?: string; startPolicy?: z.infer<typeof StartPolicySchema>; autoMerge?: boolean }): Promise<unknown>;
+  createProject(input: {
+    id: string;
+    name: string;
+    repoPath: string;
+    mainBranch: string;
+    paseoServerId: string;
+  }): Promise<unknown>;
+  createTask(input: {
+    projectId: string;
+    title: string;
+    description?: string;
+    startPolicy?: z.infer<typeof StartPolicySchema>;
+    autoMerge?: boolean;
+  }): Promise<unknown>;
   startTask(taskId: string): Promise<unknown>;
   taskPlan(taskId: string): Promise<unknown>;
   taskContext(taskId: string): Promise<unknown>;
@@ -19,8 +31,13 @@ export interface HumanBossHttpActions {
   taskSessions(taskId: string): Promise<unknown>;
   taskWorkspaces(taskId: string): Promise<unknown>;
   initPlan(taskId: string, body: unknown): Promise<unknown>;
-  setPlanItem(taskId: string, itemId: string, body: z.infer<typeof PlanItemSetSchema>): Promise<unknown>;
+  setPlanItem(
+    taskId: string,
+    itemId: string,
+    body: z.infer<typeof PlanItemSetSchema>,
+  ): Promise<unknown>;
   attachWorkspace(taskId: string, workspaceId: string): Promise<unknown>;
+  integrateTask(taskId: string): Promise<unknown>;
 }
 
 export interface RouteContext {
@@ -49,7 +66,11 @@ const TaskSchema = z.object({
 });
 const PlanItemBodySchema = PlanItemSetSchema;
 
-export async function handleApiRoute(request: IncomingMessage, response: ServerResponse, context: RouteContext): Promise<boolean> {
+export async function handleApiRoute(
+  request: IncomingMessage,
+  response: ServerResponse,
+  context: RouteContext,
+): Promise<boolean> {
   const url = new URL(request.url ?? "/", "http://127.0.0.1");
   if (request.method === "GET" && url.pathname === "/api/health") {
     sendJson(response, 200, { ok: true });
@@ -60,30 +81,49 @@ export async function handleApiRoute(request: IncomingMessage, response: ServerR
     return true;
   }
   if (request.method === "POST" && url.pathname === "/api/v1/projects") {
-    sendJson(response, 201, await context.actions.createProject(ProjectSchema.parse(await readJson(request))));
+    sendJson(
+      response,
+      201,
+      await context.actions.createProject(ProjectSchema.parse(await readJson(request))),
+    );
     return true;
   }
   if (request.method === "POST" && url.pathname === "/api/v1/tasks") {
-    sendJson(response, 201, await context.actions.createTask(TaskSchema.parse(await readJson(request))));
+    sendJson(
+      response,
+      201,
+      await context.actions.createTask(TaskSchema.parse(await readJson(request))),
+    );
     return true;
   }
 
-  const taskMatch = /^\/api\/v1\/tasks\/([^/]+)(?:\/(plan|context|next|sessions|workspaces|start))?$/.exec(url.pathname);
+  const taskMatch =
+    /^\/api\/v1\/tasks\/([^/]+)(?:\/(plan|context|next|sessions|workspaces|start))?$/.exec(
+      url.pathname,
+    );
   if (taskMatch) {
     const taskId = taskMatch[1]!;
     const subresource = taskMatch[2];
     if (request.method === "GET" && !subresource) {
-      const snapshot = await context.actions.snapshot() as { tasks: Array<{ id: string }> };
+      const snapshot = (await context.actions.snapshot()) as { tasks: Array<{ id: string }> };
       const task = snapshot.tasks.find((candidate) => candidate.id === taskId);
-      if (!task) return sendJson(response, 404, { error: { code: "not_found", message: "Task not found" } }), true;
+      if (!task)
+        return (
+          sendJson(response, 404, { error: { code: "not_found", message: "Task not found" } }), true
+        );
       sendJson(response, 200, task);
       return true;
     }
-    if (request.method === "GET" && subresource === "plan") return sendJson(response, 200, await context.actions.taskPlan(taskId)), true;
-    if (request.method === "GET" && subresource === "context") return sendJson(response, 200, await context.actions.taskContext(taskId)), true;
-    if (request.method === "GET" && subresource === "next") return sendJson(response, 200, await context.actions.taskNext(taskId)), true;
-    if (request.method === "GET" && subresource === "sessions") return sendJson(response, 200, await context.actions.taskSessions(taskId)), true;
-    if (request.method === "GET" && subresource === "workspaces") return sendJson(response, 200, await context.actions.taskWorkspaces(taskId)), true;
+    if (request.method === "GET" && subresource === "plan")
+      return (sendJson(response, 200, await context.actions.taskPlan(taskId)), true);
+    if (request.method === "GET" && subresource === "context")
+      return (sendJson(response, 200, await context.actions.taskContext(taskId)), true);
+    if (request.method === "GET" && subresource === "next")
+      return (sendJson(response, 200, await context.actions.taskNext(taskId)), true);
+    if (request.method === "GET" && subresource === "sessions")
+      return (sendJson(response, 200, await context.actions.taskSessions(taskId)), true);
+    if (request.method === "GET" && subresource === "workspaces")
+      return (sendJson(response, 200, await context.actions.taskWorkspaces(taskId)), true);
     if (request.method === "POST" && subresource === "start") {
       sendJson(response, 200, await context.actions.startTask(taskId));
       context.onTaskChanged(taskId);
@@ -99,7 +139,15 @@ export async function handleApiRoute(request: IncomingMessage, response: ServerR
   }
   const itemSet = /^\/api\/v1\/tasks\/([^/]+)\/plan\/items\/([^/]+)$/.exec(url.pathname);
   if (request.method === "PATCH" && itemSet) {
-    sendJson(response, 200, await context.actions.setPlanItem(itemSet[1]!, itemSet[2]!, PlanItemBodySchema.parse(await readJson(request))));
+    sendJson(
+      response,
+      200,
+      await context.actions.setPlanItem(
+        itemSet[1]!,
+        itemSet[2]!,
+        PlanItemBodySchema.parse(await readJson(request)),
+      ),
+    );
     context.onTaskChanged(itemSet[1]!);
     return true;
   }
@@ -107,6 +155,12 @@ export async function handleApiRoute(request: IncomingMessage, response: ServerR
   if (request.method === "POST" && attach) {
     sendJson(response, 200, await context.actions.attachWorkspace(attach[1]!, attach[2]!));
     context.onTaskChanged(attach[1]!);
+    return true;
+  }
+  const integrate = /^\/api\/v1\/tasks\/([^/]+)\/integrate$/.exec(url.pathname);
+  if (request.method === "POST" && integrate) {
+    sendJson(response, 202, await context.actions.integrateTask(integrate[1]!));
+    context.onTaskChanged(integrate[1]!);
     return true;
   }
   return false;

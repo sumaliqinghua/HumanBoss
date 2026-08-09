@@ -76,6 +76,26 @@ describe("HumanBoss Paseo-native domain", () => {
     expect(plan.milestones[0].items.filter((item) => item.status === "done")).toHaveLength(1);
   });
 
+  it("rejects dependency cycles instead of exposing a false next item", () => {
+    expect(() =>
+      PlanDocumentSchema.parse({
+        version: 1,
+        revision: 0,
+        title: "循环",
+        milestones: [
+          {
+            id: "m1",
+            title: "循环",
+            items: [
+              { id: "a", title: "A", kind: "execution", status: "todo", dependsOn: ["b"] },
+              { id: "b", title: "B", kind: "execution", status: "todo", dependsOn: ["a"] },
+            ],
+          },
+        ],
+      }),
+    ).toThrow(/dependency cycle/);
+  });
+
   it("creates a versioned state without Plane cache or session bindings", () => {
     expect(HumanBossStateSchema.parse(createEmptyState())).toEqual({
       version: 2,

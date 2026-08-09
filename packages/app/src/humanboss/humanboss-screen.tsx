@@ -11,14 +11,46 @@ import { TaskDetail } from "./components/task-detail";
 
 const defaultApi = new HttpHumanBossApi();
 
-export function HumanBossScreen({ serverId, initialSnapshot, api = defaultApi }: { serverId: string; initialSnapshot?: HumanBossSnapshot; api?: HumanBossApi }) {
+export function HumanBossScreen({
+  serverId,
+  initialSnapshot,
+  api = defaultApi,
+}: {
+  serverId: string;
+  initialSnapshot?: HumanBossSnapshot;
+  api?: HumanBossApi;
+}) {
   const { snapshot, error, reload } = useHumanBossSnapshot(api, initialSnapshot);
-  if (error && !snapshot) return <View style={styles.center}><Text style={styles.error}>{error}</Text></View>;
-  if (!snapshot) return <View style={styles.center}><Text style={styles.muted}>连接 HumanBoss sidecar…</Text></View>;
-  return <LoadedScreen serverId={serverId} snapshot={snapshot} api={api} reload={reload} error={error} />;
+  if (error && !snapshot)
+    return (
+      <View style={styles.center}>
+        <Text style={styles.error}>{error}</Text>
+      </View>
+    );
+  if (!snapshot)
+    return (
+      <View style={styles.center}>
+        <Text style={styles.muted}>连接 HumanBoss sidecar…</Text>
+      </View>
+    );
+  return (
+    <LoadedScreen serverId={serverId} snapshot={snapshot} api={api} reload={reload} error={error} />
+  );
 }
 
-function LoadedScreen({ serverId, snapshot, api, reload, error }: { serverId: string; snapshot: HumanBossSnapshot; api: HumanBossApi; reload: () => Promise<void>; error: string | null }) {
+function LoadedScreen({
+  serverId,
+  snapshot,
+  api,
+  reload,
+  error,
+}: {
+  serverId: string;
+  snapshot: HumanBossSnapshot;
+  api: HumanBossApi;
+  reload: () => Promise<void>;
+  error: string | null;
+}) {
   const [projectId, setProjectId] = useState<string | null>(snapshot.projects[0]?.id ?? null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [title, setTitle] = useState("");
@@ -27,57 +59,169 @@ function LoadedScreen({ serverId, snapshot, api, reload, error }: { serverId: st
     if (!projectId && snapshot.projects[0]) setProjectId(snapshot.projects[0].id);
     if (selectedId && !snapshot.tasks.some((task) => task.id === selectedId)) setSelectedId(null);
   }, [projectId, selectedId, snapshot.projects, snapshot.tasks]);
-  const tasks = useMemo(() => snapshot.tasks.filter((task) => task.projectId === projectId), [projectId, snapshot.tasks]);
+  const tasks = useMemo(
+    () => snapshot.tasks.filter((task) => task.projectId === projectId),
+    [projectId, snapshot.tasks],
+  );
   const task = tasks.find((candidate) => candidate.id === selectedId) ?? tasks[0] ?? null;
   const project = snapshot.projects.find((candidate) => candidate.id === projectId) ?? null;
   const createTask = useCallback(async () => {
     if (!project || !title.trim()) return;
-    await api.createTask({ projectId: project.id, title: title.trim(), startPolicy: { kind: "immediate" } });
+    await api.createTask({
+      projectId: project.id,
+      title: title.trim(),
+      startPolicy: { kind: "immediate" },
+    });
     setTitle("");
     await reload();
   }, [api, project, reload, title]);
-  const openWorkspace = useCallback((workspaceId: string) => {
-    navigateToHostWorkspaceRoute(`/h/${encodeURIComponent(serverId)}/workspace/${encodeWorkspaceIdForPathSegment(workspaceId)}`);
-  }, [serverId]);
+  const openWorkspace = useCallback(
+    (workspaceId: string) => {
+      navigateToHostWorkspaceRoute(
+        `/h/${encodeURIComponent(serverId)}/workspace/${encodeWorkspaceIdForPathSegment(workspaceId)}`,
+      );
+    },
+    [serverId],
+  );
   return (
     <View style={styles.root}>
       <View style={styles.topbar}>
         <Text style={styles.heading}>Tasks</Text>
         <ScrollView horizontal style={styles.tabs} contentContainerStyle={styles.tabsContent}>
-          {snapshot.projects.map((candidate) => <Pressable key={candidate.id} onPress={() => setProjectId(candidate.id)} style={[styles.tab, projectId === candidate.id && styles.activeTab]}><Text style={styles.tabText}>{candidate.name}</Text></Pressable>)}
+          {snapshot.projects.map((candidate) => (
+            <Pressable
+              key={candidate.id}
+              onPress={() => setProjectId(candidate.id)}
+              style={[styles.tab, projectId === candidate.id && styles.activeTab]}
+            >
+              <Text style={styles.tabText}>{candidate.name}</Text>
+            </Pressable>
+          ))}
         </ScrollView>
-        <TextInput value={title} onChangeText={setTitle} placeholder="输入一个新目标" style={styles.input} />
-        <Pressable onPress={() => void createTask()} style={styles.primary}><Text style={styles.primaryText}>＋ 新目标</Text></Pressable>
+        <TextInput
+          value={title}
+          onChangeText={setTitle}
+          placeholder="输入一个新目标"
+          style={styles.input}
+        />
+        <Pressable onPress={() => void createTask()} style={styles.primary}>
+          <Text style={styles.primaryText}>＋ 新目标</Text>
+        </Pressable>
       </View>
       <View style={styles.toolbar}>
-        <Text style={styles.summary}>{project?.name ?? "未选择项目"} · {tasks.length} 个 Task · revision {snapshot.revision}</Text>
-        <View style={styles.viewSwitch}><Pressable onPress={() => setView("table")} style={[styles.switch, view === "table" && styles.switchActive]}><Text style={styles.switchText}>表格</Text></Pressable><Pressable onPress={() => setView("gantt")} style={[styles.switch, view === "gantt" && styles.switchActive]}><Text style={styles.switchText}>甘特</Text></Pressable></View>
+        <Text style={styles.summary}>
+          {project?.name ?? "未选择项目"} · {tasks.length} 个 Task · revision {snapshot.revision}
+        </Text>
+        <View style={styles.viewSwitch}>
+          <Pressable
+            onPress={() => setView("table")}
+            style={[styles.switch, view === "table" && styles.switchActive]}
+          >
+            <Text style={styles.switchText}>表格</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => setView("gantt")}
+            style={[styles.switch, view === "gantt" && styles.switchActive]}
+          >
+            <Text style={styles.switchText}>甘特</Text>
+          </Pressable>
+        </View>
         {error ? <Text style={styles.error}>{error}</Text> : null}
       </View>
-      {view === "table" ? <ScrollView style={styles.content}><TaskTable tasks={tasks} selectedId={task?.id ?? null} onSelect={setSelectedId} /><TaskDetail task={task} onOpenWorkspace={openWorkspace} /></ScrollView> : <Gantt tasks={tasks} onSelect={setSelectedId} />}
+      {view === "table" ? (
+        <ScrollView style={styles.content}>
+          <TaskTable tasks={tasks} selectedId={task?.id ?? null} onSelect={setSelectedId} />
+          <TaskDetail task={task} onOpenWorkspace={openWorkspace} />
+        </ScrollView>
+      ) : (
+        <Gantt tasks={tasks} onSelect={setSelectedId} />
+      )}
     </View>
   );
 }
 
-function Gantt({ tasks, onSelect }: { tasks: HumanBossSnapshot["tasks"]; onSelect: (id: string) => void }) {
-  return <ScrollView style={styles.content}><Text style={styles.ganttTitle}>Task 计划时间</Text>{tasks.map((task) => <Pressable key={task.id} onPress={() => onSelect(task.id)} style={styles.ganttRow}><Text style={styles.ganttTask}>{task.title}</Text><View style={styles.ganttTrack}><View style={[styles.ganttBar, { width: `${Math.max(8, task.progress.total ? (task.progress.completed / task.progress.total) * 100 : 8)}%` }]} /></View><Text style={styles.ganttMeta}>{task.progress.completed}/{task.progress.total}</Text></Pressable>)}</ScrollView>;
+function Gantt({
+  tasks,
+  onSelect,
+}: {
+  tasks: HumanBossSnapshot["tasks"];
+  onSelect: (id: string) => void;
+}) {
+  return (
+    <ScrollView style={styles.content}>
+      <Text style={styles.ganttTitle}>Task 计划时间</Text>
+      {tasks.map((task) => (
+        <Pressable key={task.id} onPress={() => onSelect(task.id)} style={styles.ganttRow}>
+          <Text style={styles.ganttTask}>{task.title}</Text>
+          <View style={styles.ganttTrack}>
+            <View
+              style={[
+                styles.ganttBar,
+                {
+                  width: `${Math.max(8, task.progress.total ? (task.progress.completed / task.progress.total) * 100 : 8)}%`,
+                },
+              ]}
+            />
+          </View>
+          <Text style={styles.ganttMeta}>
+            {task.progress.completed}/{task.progress.total}
+          </Text>
+        </Pressable>
+      ))}
+    </ScrollView>
+  );
 }
 
 const styles = StyleSheet.create((theme) => ({
   root: { flex: 1, backgroundColor: theme.colors.surface0 },
-  topbar: { minHeight: 58, flexDirection: "row", alignItems: "center", borderBottomWidth: 1, borderColor: theme.colors.border, backgroundColor: theme.colors.surface1, paddingHorizontal: 12, gap: 10 },
+  topbar: {
+    minHeight: 58,
+    flexDirection: "row",
+    alignItems: "center",
+    borderBottomWidth: 1,
+    borderColor: theme.colors.border,
+    backgroundColor: theme.colors.surface1,
+    paddingHorizontal: 12,
+    gap: 10,
+  },
   heading: { color: theme.colors.foreground, fontSize: 18, fontWeight: theme.fontWeight.medium },
   tabs: { flex: 1 },
   tabsContent: { alignItems: "center", gap: 4 },
   tab: { paddingHorizontal: 10, paddingVertical: 8 },
   activeTab: { borderBottomWidth: 2, borderColor: theme.colors.accent },
   tabText: { color: theme.colors.foreground },
-  input: { width: 220, color: theme.colors.foreground, backgroundColor: theme.colors.surface2, borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.borderRadius.base, paddingHorizontal: 10, paddingVertical: 7 },
-  primary: { backgroundColor: theme.colors.accent, paddingHorizontal: 12, paddingVertical: 8, borderRadius: theme.borderRadius.base },
+  input: {
+    width: 220,
+    color: theme.colors.foreground,
+    backgroundColor: theme.colors.surface2,
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: theme.borderRadius.base,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  primary: {
+    backgroundColor: theme.colors.accent,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: theme.borderRadius.base,
+  },
   primaryText: { color: theme.colors.accentForeground, fontWeight: theme.fontWeight.medium },
-  toolbar: { flexDirection: "row", alignItems: "center", padding: 10, gap: 12, borderBottomWidth: 1, borderColor: theme.colors.border },
+  toolbar: {
+    flexDirection: "row",
+    alignItems: "center",
+    padding: 10,
+    gap: 12,
+    borderBottomWidth: 1,
+    borderColor: theme.colors.border,
+  },
   summary: { flex: 1, color: theme.colors.foregroundMuted },
-  viewSwitch: { flexDirection: "row", borderWidth: 1, borderColor: theme.colors.border, borderRadius: theme.borderRadius.base },
+  viewSwitch: {
+    flexDirection: "row",
+    borderWidth: 1,
+    borderColor: theme.colors.border,
+    borderRadius: theme.borderRadius.base,
+  },
   switch: { paddingHorizontal: 10, paddingVertical: 5 },
   switchActive: { backgroundColor: theme.colors.surface2 },
   switchText: { color: theme.colors.foreground },
@@ -86,9 +230,23 @@ const styles = StyleSheet.create((theme) => ({
   muted: { color: theme.colors.foregroundMuted },
   error: { color: theme.colors.statusDanger },
   ganttTitle: { color: theme.colors.foreground, fontSize: 16, padding: 16 },
-  ganttRow: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 10, borderTopWidth: 1, borderColor: theme.colors.border },
+  ganttRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderTopWidth: 1,
+    borderColor: theme.colors.border,
+  },
   ganttTask: { width: 220, color: theme.colors.foreground },
-  ganttTrack: { flex: 1, height: 14, backgroundColor: theme.colors.surface2, borderRadius: 8, overflow: "hidden" },
+  ganttTrack: {
+    flex: 1,
+    height: 14,
+    backgroundColor: theme.colors.surface2,
+    borderRadius: 8,
+    overflow: "hidden",
+  },
   ganttBar: { height: "100%", backgroundColor: theme.colors.accent },
   ganttMeta: { width: 48, color: theme.colors.foregroundMuted },
 }));

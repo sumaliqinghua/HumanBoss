@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { StartPolicySchema, type AgentLaunchConfigSnapshot, type ProjectRecord, type StartPolicy, type TaskRecord } from "../domain.js";
+import {
+  StartPolicySchema,
+  type AgentLaunchConfigSnapshot,
+  type ProjectRecord,
+  type StartPolicy,
+  type TaskRecord,
+} from "../domain.js";
 import type { PaseoGateway } from "../paseo/gateway.js";
 import { ArtifactService } from "../artifacts/artifact-service.js";
 import { HumanBossStore } from "../store.js";
@@ -22,7 +28,9 @@ export class TaskService {
     private readonly artifacts: ArtifactService,
   ) {}
 
-  async createProject(input: Omit<ProjectRecord, "createdAt" | "updatedAt">): Promise<ProjectRecord> {
+  async createProject(
+    input: Omit<ProjectRecord, "createdAt" | "updatedAt">,
+  ): Promise<ProjectRecord> {
     const now = new Date().toISOString();
     const project: ProjectRecord = { ...input, createdAt: now, updatedAt: now };
     await this.store.mutate((state) => {
@@ -51,7 +59,9 @@ export class TaskService {
     });
   }
 
-  async createTask(input: CreateTaskInput): Promise<{ taskId: string; workspaceId: string | null; agentId: string | null }> {
+  async createTask(
+    input: CreateTaskInput,
+  ): Promise<{ taskId: string; workspaceId: string | null; agentId: string | null }> {
     const state = await this.store.read();
     const project = requireProject(state.projects[input.projectId], input.projectId);
     const taskId = `task_${randomUUID().slice(0, 8)}`;
@@ -89,10 +99,24 @@ export class TaskService {
     });
 
     if (task.startPolicy.kind !== "immediate") return { taskId, workspaceId: null, agentId: null };
-    return this.startTask(taskId);
+    try {
+      return await this.startTask(taskId);
+    } catch (error) {
+      await this.store.mutate((draft) => {
+        const current = draft.tasks[taskId];
+        if (current) {
+          current.lastError =
+            error instanceof Error ? error.message : "Unable to create execution Workspace";
+          current.updatedAt = new Date().toISOString();
+        }
+      });
+      return { taskId, workspaceId: null, agentId: null };
+    }
   }
 
-  async startTask(taskId: string): Promise<{ taskId: string; workspaceId: string; agentId: string }> {
+  async startTask(
+    taskId: string,
+  ): Promise<{ taskId: string; workspaceId: string; agentId: string }> {
     const state = await this.store.read();
     const task = requireTask(state.tasks[taskId], taskId);
     const project = requireProject(state.projects[task.projectId], task.projectId);
@@ -103,8 +127,13 @@ export class TaskService {
       if (!agentId) throw new Error(`Task ${taskId} has a Workspace but no Agent session`);
       return { taskId, workspaceId, agentId };
     }
-    if (task.startPolicy.kind === "afterTaskMerged" && !isMerged(state.tasks[task.startPolicy.predecessorTaskId], state)) {
-      throw new Error(`Task ${taskId} is waiting for predecessor ${task.startPolicy.predecessorTaskId} to merge`);
+    if (
+      task.startPolicy.kind === "afterTaskMerged" &&
+      !isMerged(state.tasks[task.startPolicy.predecessorTaskId], state)
+    ) {
+      throw new Error(
+        `Task ${taskId} is waiting for predecessor ${task.startPolicy.predecessorTaskId} to merge`,
+      );
     }
     const slug = `${task.id}-${slugify(task.title)}`;
     const workspace = await this.paseo.createWorktreeWorkspace({
@@ -146,6 +175,26 @@ export class TaskService {
     });
     return updated.tasks[taskId]!;
   }
+
+  async startReadyDependencies(): Promise<void> {
+    const state = await this.store.read();
+    for (const task of Object.values(state.tasks)) {
+      if (task.startPolicy.kind !== "afterTaskMerged" || task.workspaceIds.length > 0) continue;
+      if (!isMerged(state.tasks[task.startPolicy.predecessorTaskId], state)) continue;
+      try {
+        await this.startTask(task.id);
+      } catch (error) {
+        await this.store.mutate((draft) => {
+          const current = draft.tasks[task.id];
+          if (current) {
+            current.lastError =
+              error instanceof Error ? error.message : "Unable to start dependent task";
+            current.updatedAt = new Date().toISOString();
+          }
+        });
+      }
+    }
+  }
 }
 
 function buildInitialPrompt(task: TaskRecord): string {
@@ -154,11 +203,19 @@ function buildInitialPrompt(task: TaskRecord): string {
     task.description ?? "",
     `计划文件：${task.planPath}`,
     "请根据当前项目规则自行决定讨论、规划、执行和是否开启并行会话；更新 plan.json。到达 boss_acceptance 时填写验收命令与检查描述，并暂停等待老板。",
-  ].filter(Boolean).join("\n\n");
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }
 
 function slugify(value: string): string {
-  return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48) || "task";
+  return (
+    value
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "")
+      .slice(0, 48) || "task"
+  );
 }
 
 function requireProject(project: ProjectRecord | undefined, projectId: string): ProjectRecord {
@@ -171,7 +228,13 @@ function requireTask(task: TaskRecord | undefined, taskId: string): TaskRecord {
   return task;
 }
 
-function isMerged(task: TaskRecord | undefined, state: Awaited<ReturnType<HumanBossStore["read"]>>): boolean {
+function isMerged(
+  task: TaskRecord | undefined,
+  state: Awaited<ReturnType<HumanBossStore["read"]>>,
+): boolean {
   if (!task?.integrationJobId) return false;
-  return state.integrationJobs[task.integrationJobId]?.status === "merged" && Boolean(state.integrationJobs[task.integrationJobId]?.mergeCommit);
+  return (
+    state.integrationJobs[task.integrationJobId]?.status === "merged" &&
+    Boolean(state.integrationJobs[task.integrationJobId]?.mergeCommit)
+  );
 }

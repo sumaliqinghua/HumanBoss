@@ -13,7 +13,15 @@ const phaseLabels: Record<HumanBossTask["phase"], string> = {
   waiting_dependency: "等待前置合入",
 };
 
-export function TaskTable({ tasks, selectedId, onSelect }: { tasks: HumanBossTask[]; selectedId: string | null; onSelect: (id: string) => void }) {
+export function TaskTable({
+  tasks,
+  selectedId,
+  onSelect,
+}: {
+  tasks: HumanBossTask[];
+  selectedId: string | null;
+  onSelect: (id: string) => void;
+}) {
   return (
     <View style={styles.table}>
       <View style={styles.header}>
@@ -26,17 +34,33 @@ export function TaskTable({ tasks, selectedId, onSelect }: { tasks: HumanBossTas
         <Text style={styles.cell}>依赖</Text>
       </View>
       {tasks.map((task) => (
-        <Pressable key={task.id} testID={`task-row-${task.id}`} onPress={() => onSelect(task.id)} style={[styles.row, selectedId === task.id && styles.selected]}>
-          <Text style={styles.task} numberOfLines={1}>{task.title}</Text>
+        <Pressable
+          key={task.id}
+          testID={`task-row-${task.id}`}
+          onPress={() => onSelect(task.id)}
+          style={[styles.row, selectedId === task.id && styles.selected]}
+        >
+          <Text style={styles.task} numberOfLines={1}>
+            {task.title}
+          </Text>
           <Text style={styles.cell}>{phaseLabels[task.phase]}</Text>
-          <Text style={styles.cell}>{task.progress.completed}/{task.progress.total}</Text>
+          <Text style={styles.cell}>
+            {task.progress.completed}/{task.progress.total}
+          </Text>
           <Text style={styles.cell}>{task.waitingBoss ? "待验收" : "—"}</Text>
           <Text style={styles.cell}>{task.workspaces.length}</Text>
-          <Text style={styles.cell}>{task.sessions.filter((session) => session.status === "running").length}/{task.sessions.length}</Text>
-          <Text style={styles.cell}>{task.startPolicy.kind === "afterTaskMerged" ? "前置合入" : "—"}</Text>
+          <Text style={styles.cell}>
+            {task.sessions.filter((session) => session.status === "running").length}/
+            {task.sessions.length}
+          </Text>
+          <Text style={styles.cell}>
+            {task.startPolicy.kind === "afterTaskMerged" ? "前置合入" : "—"}
+          </Text>
         </Pressable>
       ))}
-      {tasks.length === 0 ? <Text style={styles.empty}>这个项目还没有 Task，点击右上角新目标开始。</Text> : null}
+      {tasks.length === 0 ? (
+        <Text style={styles.empty}>这个项目还没有 Task，点击右上角新目标开始。</Text>
+      ) : null}
     </View>
   );
 }

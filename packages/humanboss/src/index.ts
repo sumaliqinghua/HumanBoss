@@ -4,6 +4,8 @@ import { loadHumanBossConfig } from "./config.js";
 import { createHumanBossHttpServer } from "./http/server.js";
 import { PaseoDaemonAdapter, PaseoDaemonClientDriver } from "./paseo/daemon-adapter.js";
 import { HumanBossStore } from "./store.js";
+import { GitGateway } from "./integration/git-gateway.js";
+import { IntegrationService } from "./integration/integration-service.js";
 import { PlanRevisionConflictError, PlanService } from "./tasks/plan-service.js";
 import { SnapshotService } from "./tasks/snapshot-service.js";
 import { TaskService } from "./tasks/task-service.js";
@@ -12,11 +14,13 @@ async function main(): Promise<void> {
   const config = loadHumanBossConfig(process.env);
   const store = new HumanBossStore(config.statePath);
   await store.read();
-  const paseo = new PaseoDaemonAdapter(new PaseoDaemonClientDriver({
-    url: config.paseo.url,
-    clientId: "humanboss-sidecar",
-    clientType: "cli",
-  }));
+  const paseo = new PaseoDaemonAdapter(
+    new PaseoDaemonClientDriver({
+      url: config.paseo.url,
+      clientId: "humanboss-sidecar",
+      clientType: "cli",
+    }),
+  );
   await paseo.connect();
 
   const artifacts = new ArtifactService({ artifactsRoot: config.artifactsRoot });
@@ -24,6 +28,10 @@ async function main(): Promise<void> {
   await tasks.syncPaseoProjects();
   const plans = new PlanService(store, artifacts);
   const snapshots = new SnapshotService(store, paseo);
+  const integration = new IntegrationService(store, paseo, new GitGateway(), async () =>
+    tasks.startReadyDependencies(),
+  );
+  await integration.reconcile();
   const http = createHumanBossHttpServer({
     hostname: config.listen.hostname,
     port: config.listen.port,
@@ -62,18 +70,27 @@ async function main(): Promise<void> {
         return task.workspaces;
       },
       initPlan: (taskId, plan) => plans.init(taskId, plan),
-      setPlanItem: (taskId, itemId, body) => plans.setItem(taskId, itemId, body.status, body.expectedRevision),
+      setPlanItem: (taskId, itemId, body) =>
+        plans.setItem(taskId, itemId, body.status, body.expectedRevision),
       attachWorkspace: (taskId, workspaceId) => tasks.attachWorkspace(taskId, workspaceId),
+      integrateTask: (taskId) => integration.enqueue(taskId),
     },
   });
   const publishAll = async () => {
     const state = await store.read();
     for (const taskId of Object.keys(state.tasks)) http.publishTaskChanged(taskId, state.revision);
   };
-  const artifactWatcher = new ArtifactWatchService({ artifacts, onTaskChanged: () => publishAll() });
+  const artifactWatcher = new ArtifactWatchService({
+    artifacts,
+    onTaskChanged: () => publishAll(),
+  });
   const initial = await store.read();
-  await Promise.all(Object.values(initial.tasks).map((task) => artifactWatcher.watch({ taskId: task.id })));
-  const unsubscribe = paseo.subscribe(() => { void publishAll(); });
+  await Promise.all(
+    Object.values(initial.tasks).map((task) => artifactWatcher.watch({ taskId: task.id })),
+  );
+  const unsubscribe = paseo.subscribe(() => {
+    void integration.reconcile().then(() => publishAll());
+  });
 
   await http.listen();
   process.stdout.write(`HumanBoss listening at ${http.url}\n`);

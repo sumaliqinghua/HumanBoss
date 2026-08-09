@@ -4,18 +4,50 @@ const DEFAULT_URL = process.env.EXPO_PUBLIC_HUMANBOSS_URL ?? "http://127.0.0.1:6
 
 export interface HumanBossApi {
   getSnapshot(): Promise<HumanBossSnapshot>;
-  createProject(input: { id: string; name: string; repoPath: string; mainBranch: string; paseoServerId: string }): Promise<unknown>;
-  createTask(input: { projectId: string; title: string; description?: string; startPolicy?: StartPolicy; autoMerge?: boolean }): Promise<unknown>;
+  createProject(input: {
+    id: string;
+    name: string;
+    repoPath: string;
+    mainBranch: string;
+    paseoServerId: string;
+  }): Promise<unknown>;
+  createTask(input: {
+    projectId: string;
+    title: string;
+    description?: string;
+    startPolicy?: StartPolicy;
+    autoMerge?: boolean;
+  }): Promise<unknown>;
   startTask(taskId: string): Promise<unknown>;
   subscribe(onRevision: (revision: number) => void): () => void;
 }
 
 export class HttpHumanBossApi implements HumanBossApi {
   constructor(private readonly baseUrl = DEFAULT_URL) {}
-  getSnapshot(): Promise<HumanBossSnapshot> { return this.request("/api/v1/snapshot"); }
-  createProject(input: { id: string; name: string; repoPath: string; mainBranch: string; paseoServerId: string }) { return this.request("/api/v1/projects", "POST", input); }
-  createTask(input: { projectId: string; title: string; description?: string; startPolicy?: StartPolicy; autoMerge?: boolean }) { return this.request("/api/v1/tasks", "POST", input); }
-  startTask(taskId: string) { return this.request(`/api/v1/tasks/${encodeURIComponent(taskId)}/start`, "POST"); }
+  getSnapshot(): Promise<HumanBossSnapshot> {
+    return this.request("/api/v1/snapshot");
+  }
+  createProject(input: {
+    id: string;
+    name: string;
+    repoPath: string;
+    mainBranch: string;
+    paseoServerId: string;
+  }) {
+    return this.request("/api/v1/projects", "POST", input);
+  }
+  createTask(input: {
+    projectId: string;
+    title: string;
+    description?: string;
+    startPolicy?: StartPolicy;
+    autoMerge?: boolean;
+  }) {
+    return this.request("/api/v1/tasks", "POST", input);
+  }
+  startTask(taskId: string) {
+    return this.request(`/api/v1/tasks/${encodeURIComponent(taskId)}/start`, "POST");
+  }
   subscribe(onRevision: (revision: number) => void): () => void {
     if (typeof EventSource === "undefined") return () => undefined;
     const source = new EventSource(`${this.baseUrl}/api/v1/events`);
@@ -30,7 +62,9 @@ export class HttpHumanBossApi implements HumanBossApi {
   private async request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
     const response = await fetch(`${this.baseUrl}${path}`, {
       method,
-      ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+      ...(body === undefined
+        ? {}
+        : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
     });
     if (!response.ok) throw new Error(`HumanBoss request failed (${response.status})`);
     return response.json() as Promise<T>;

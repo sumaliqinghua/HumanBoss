@@ -17,9 +17,7 @@ export type TaskPhase = z.infer<typeof TaskPhaseSchema>;
 export const StartPolicySchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("immediate") }).strict(),
   z.object({ kind: z.literal("manual") }).strict(),
-  z
-    .object({ kind: z.literal("afterTaskMerged"), predecessorTaskId: IdentifierSchema })
-    .strict(),
+  z.object({ kind: z.literal("afterTaskMerged"), predecessorTaskId: IdentifierSchema }).strict(),
 ]);
 export type StartPolicy = z.infer<typeof StartPolicySchema>;
 
@@ -112,7 +110,49 @@ export const PlanDocumentSchema = z
     title: IdentifierSchema,
     milestones: z.array(PlanMilestoneSchema),
   })
-  .strict();
+  .strict()
+  .superRefine((plan, context) => {
+    const items = plan.milestones.flatMap((milestone) => milestone.items);
+    const ids = new Set<string>();
+    for (const item of items) {
+      if (ids.has(item.id))
+        context.addIssue({
+          code: "custom",
+          path: ["milestones", item.id],
+          message: `duplicate plan item id: ${item.id}`,
+        });
+      ids.add(item.id);
+    }
+    const graph = new Map(items.map((item) => [item.id, item.dependsOn]));
+    for (const item of items) {
+      for (const dependency of item.dependsOn) {
+        if (!graph.has(dependency))
+          context.addIssue({
+            code: "custom",
+            path: ["milestones", item.id],
+            message: `unknown dependency: ${dependency}`,
+          });
+      }
+    }
+    const visiting = new Set<string>();
+    const visited = new Set<string>();
+    const visit = (id: string): void => {
+      if (visiting.has(id)) {
+        context.addIssue({
+          code: "custom",
+          path: ["milestones"],
+          message: `dependency cycle includes ${id}`,
+        });
+        return;
+      }
+      if (visited.has(id)) return;
+      visiting.add(id);
+      for (const dependency of graph.get(id) ?? []) visit(dependency);
+      visiting.delete(id);
+      visited.add(id);
+    };
+    for (const item of items) visit(item.id);
+  });
 export type PlanDocument = z.infer<typeof PlanDocumentSchema>;
 
 export const IntegrationJobSchema = z
