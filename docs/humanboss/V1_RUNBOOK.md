@@ -1,4 +1,6 @@
-# HumanBoss V1 Runbook
+# HumanBoss Plane Prototype Runbook（已被 local-first 方向取代）
+
+> 本文只保存 `feature/humanboss-v1` / `c4252c19e` 的历史验证证据。它依赖 Plane，未通过真实 Plane + Codex 人工闭环，因此不再代表 HumanBoss V1 验收结果。新的产品基线见 [PRD.md](PRD.md)，执行顺序见 [V1_PLAN.md](V1_PLAN.md)。local-first Walking Skeleton 完成后将重写本文。
 
 验收日期：2026-08-09
 
