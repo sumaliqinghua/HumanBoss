@@ -95,6 +95,8 @@ export const TaskBindingSchema = z
     manualPaused: z.boolean(),
     planningWorkspaceId: IdentifierSchema.nullable(),
     taskWorkspaceId: IdentifierSchema.nullable(),
+    taskWorkspaceCwd: IdentifierSchema.nullable().optional(),
+    taskBranch: IdentifierSchema.nullable().optional(),
     agentIds: z.array(IdentifierSchema),
     activeWriterAgentId: IdentifierSchema.nullable(),
     autoMerge: z.boolean(),
