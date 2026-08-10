@@ -63,11 +63,13 @@ export interface PaseoDaemonDriver {
 }
 
 export interface PaseoDaemonAdapterOptions {
+  connectTimeoutMs?: number;
   cancellationPollIntervalMs?: number;
   cancellationTimeoutMs?: number;
 }
 
 export class PaseoDaemonAdapter implements PaseoGateway {
+  private readonly connectTimeoutMs: number;
   private readonly cancellationPollIntervalMs: number;
   private readonly cancellationTimeoutMs: number;
 
@@ -75,12 +77,37 @@ export class PaseoDaemonAdapter implements PaseoGateway {
     private readonly driver: PaseoDaemonDriver,
     options: PaseoDaemonAdapterOptions = {},
   ) {
+    this.connectTimeoutMs = options.connectTimeoutMs ?? 10_000;
     this.cancellationPollIntervalMs = options.cancellationPollIntervalMs ?? 250;
     this.cancellationTimeoutMs = options.cancellationTimeoutMs ?? 30_000;
   }
 
-  connect(): Promise<void> {
-    return this.driver.connect();
+  async connect(): Promise<void> {
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    let timedOut = false;
+    try {
+      await Promise.race([
+        this.driver.connect(),
+        new Promise<never>((_, reject) => {
+          timeout = setTimeout(() => {
+            timedOut = true;
+            reject(
+              new Error(
+                `Paseo daemon did not respond within ${this.connectTimeoutMs}ms. ` +
+                  "Check that Paseo is running and HUMANBOSS_PASEO_URL points to its WebSocket address.",
+              ),
+            );
+          }, this.connectTimeoutMs);
+        }),
+      ]);
+    } catch (error) {
+      if (timedOut) {
+        await this.driver.close().catch(() => undefined);
+      }
+      throw error;
+    } finally {
+      if (timeout) clearTimeout(timeout);
+    }
   }
 
   close(): Promise<void> {

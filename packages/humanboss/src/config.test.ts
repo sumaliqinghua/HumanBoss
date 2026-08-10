@@ -8,10 +8,18 @@ describe("loadHumanBossConfig", () => {
       PASEO_HOME: "/tmp/paseo-home",
     });
 
-    expect(config.paseo.url).toBe("ws://127.0.0.1:6767");
+    expect(config.paseo.url).toBe("ws://127.0.0.1:6767/ws");
     expect(config.statePath).toBe("/tmp/paseo-home/humanboss/state.v2.json");
     expect(config.artifactsRoot).toBe("/tmp/paseo-home/humanboss/tasks");
     expect(config.allowedOrigins).toContain("http://localhost:8081");
+  });
+
+  it("preserves an explicit Paseo WebSocket path", () => {
+    const config = loadHumanBossConfig({
+      HUMANBOSS_PASEO_URL: "ws://127.0.0.1:6767/ws",
+    });
+
+    expect(config.paseo.url).toBe("ws://127.0.0.1:6767/ws");
   });
 
   it("rejects a non-loopback listen address", () => {

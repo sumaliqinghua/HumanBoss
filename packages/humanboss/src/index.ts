@@ -21,11 +21,15 @@ async function main(): Promise<void> {
       clientType: "cli",
     }),
   );
+  process.stdout.write(`HumanBoss: connecting to Paseo at ${config.paseo.url}\n`);
   await paseo.connect();
+  process.stdout.write("HumanBoss: Paseo connected\n");
 
   const artifacts = new ArtifactService({ artifactsRoot: config.artifactsRoot });
   const tasks = new TaskService(store, paseo, artifacts);
+  process.stdout.write("HumanBoss: syncing Paseo projects\n");
   await tasks.syncPaseoProjects();
+  process.stdout.write("HumanBoss: Paseo projects synced\n");
   const plans = new PlanService(store, artifacts);
   const snapshots = new SnapshotService(store, paseo);
   const integration = new IntegrationService(store, paseo, new GitGateway(), async () =>

@@ -23,12 +23,12 @@ export function loadHumanBossConfig(environment: NodeJS.ProcessEnv): HumanBossCo
   const parsed = EnvironmentSchema.parse(environment);
   const listen = parseListenAddress(parsed.HUMANBOSS_LISTEN ?? "127.0.0.1:6771");
   const paseoHome = resolve(parsed.PASEO_HOME ?? join(homedir(), ".paseo"));
-  const paseoUrl = requireProtocol(parsed.HUMANBOSS_PASEO_URL, ["ws:", "wss:"], "HUMANBOSS_PASEO_URL");
+  const paseoUrl = normalizePaseoWebSocketUrl(parsed.HUMANBOSS_PASEO_URL);
 
   return {
     listen,
     allowedOrigins: parseAllowedOrigins(parsed.HUMANBOSS_ALLOWED_ORIGINS),
-    paseo: { url: paseoUrl.replace(/\/+$/, "") },
+    paseo: { url: paseoUrl },
     statePath: join(paseoHome, "humanboss", "state.v2.json"),
     artifactsRoot: join(paseoHome, "humanboss", "tasks"),
   };
@@ -41,19 +41,36 @@ function parseListenAddress(value: string): HumanBossConfig["listen"] {
   if ((hostname !== "127.0.0.1" && hostname !== "localhost") || !Number.isInteger(port)) {
     throw new Error("HUMANBOSS_LISTEN must use a loopback hostname and integer port");
   }
-  if (port < 1 || port > 65_535) throw new Error("HUMANBOSS_LISTEN port must be between 1 and 65535");
+  if (port < 1 || port > 65_535)
+    throw new Error("HUMANBOSS_LISTEN port must be between 1 and 65535");
   return { hostname, port };
 }
 
 function parseAllowedOrigins(value: string | undefined): string[] {
   if (value === undefined) return [...DEFAULT_ALLOWED_ORIGINS];
-  return [...new Set(value.split(",").map((origin) => origin.trim()).filter(Boolean).map(validateBrowserOrigin))];
+  return [
+    ...new Set(
+      value
+        .split(",")
+        .map((origin) => origin.trim())
+        .filter(Boolean)
+        .map(validateBrowserOrigin),
+    ),
+  ];
 }
 
 function requireProtocol(value: string, allowed: string[], name: string): string {
   const url = new URL(value);
-  if (!allowed.includes(url.protocol)) throw new Error(`${name} must use ${allowed.map((protocol) => `${protocol}//`).join(" or ")}`);
+  if (!allowed.includes(url.protocol))
+    throw new Error(`${name} must use ${allowed.map((protocol) => `${protocol}//`).join(" or ")}`);
   return value;
+}
+
+function normalizePaseoWebSocketUrl(value: string): string {
+  const validated = requireProtocol(value, ["ws:", "wss:"], "HUMANBOSS_PASEO_URL");
+  const url = new URL(validated);
+  if (url.pathname === "/") url.pathname = "/ws";
+  return url.toString();
 }
 
 function validateBrowserOrigin(origin: string): string {
