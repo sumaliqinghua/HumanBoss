@@ -1,4 +1,9 @@
-import { PlanDocumentSchema, flattenPlanItems, planProgress, type PlanDocument } from "../domain.js";
+import {
+  PlanDocumentSchema,
+  flattenPlanItems,
+  planProgress,
+  type PlanDocument,
+} from "../domain.js";
 
 export interface PlanChecklistItem {
   id: string;
@@ -33,7 +38,9 @@ export function parsePlanDocument(contents: string): ParsedPlan {
   return {
     document,
     progress: planProgress(document),
-    waitingBoss: items.find((item) => item.kind === "boss_acceptance" && item.status === "waiting_boss") ?? null,
+    waitingBoss:
+      items.find((item) => item.kind === "boss_acceptance" && item.status === "waiting_boss") ??
+      null,
     nextItem:
       items.find((item) => item.status === "in_progress" || item.status === "waiting_boss") ??
       items.find((item) => item.status === "todo") ??

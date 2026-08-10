@@ -72,6 +72,10 @@ export class HumanBossHttpServer {
     this.sse.publish("task_changed", { taskId, revision });
   }
 
+  publishSnapshotChanged(revision: number): void {
+    this.sse.publish("snapshot", { revision });
+  }
+
   private async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     try {
       if (!isLoopbackHost(request.headers.host)) {
@@ -118,7 +122,12 @@ export class HumanBossHttpServer {
         });
         return;
       }
-      sendJson(response, 500, { error: { code: "action_failed", message: "Action failed" } });
+      sendJson(response, 500, {
+        error: {
+          code: "action_failed",
+          message: error instanceof Error ? error.message : "Action failed",
+        },
+      });
     }
   }
 }

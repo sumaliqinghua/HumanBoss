@@ -9,6 +9,7 @@ import { IntegrationService } from "./integration/integration-service.js";
 import { PlanRevisionConflictError, PlanService } from "./tasks/plan-service.js";
 import { SnapshotService } from "./tasks/snapshot-service.js";
 import { TaskService } from "./tasks/task-service.js";
+import { handlePaseoRuntimeEvent } from "./runtime-event-handler.js";
 
 async function main(): Promise<void> {
   const config = loadHumanBossConfig(process.env);
@@ -27,6 +28,18 @@ async function main(): Promise<void> {
 
   const artifacts = new ArtifactService({ artifactsRoot: config.artifactsRoot });
   const tasks = new TaskService(store, paseo, artifacts);
+  const clearedTaskIds = await tasks.clearTasksMissingPlan();
+  if (clearedTaskIds.length > 0) {
+    process.stdout.write(
+      `HumanBoss: cleared ${clearedTaskIds.length} pre-release task(s) without plan.json\n`,
+    );
+  }
+  const clearedFailedTaskIds = await tasks.clearPreReleaseFailedTasks();
+  if (clearedFailedTaskIds.length > 0) {
+    process.stdout.write(
+      `HumanBoss: cleared ${clearedFailedTaskIds.length} pre-release failed task(s)\n`,
+    );
+  }
   process.stdout.write("HumanBoss: syncing Paseo projects\n");
   await tasks.syncPaseoProjects();
   process.stdout.write("HumanBoss: Paseo projects synced\n");
@@ -82,6 +95,7 @@ async function main(): Promise<void> {
   });
   const publishAll = async () => {
     const state = await store.read();
+    http.publishSnapshotChanged(state.revision);
     for (const taskId of Object.keys(state.tasks)) http.publishTaskChanged(taskId, state.revision);
   };
   const artifactWatcher = new ArtifactWatchService({
@@ -92,8 +106,12 @@ async function main(): Promise<void> {
   await Promise.all(
     Object.values(initial.tasks).map((task) => artifactWatcher.watch({ taskId: task.id })),
   );
-  const unsubscribe = paseo.subscribe(() => {
-    void integration.reconcile().then(() => publishAll());
+  const unsubscribe = paseo.subscribe((event) => {
+    void handlePaseoRuntimeEvent(event, {
+      syncPaseoProjects: () => tasks.syncPaseoProjects(),
+      reconcile: () => integration.reconcile(),
+      publishAll,
+    });
   });
 
   await http.listen();

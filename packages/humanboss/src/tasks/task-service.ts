@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { mkdir } from "node:fs/promises";
+import { access, rm } from "node:fs/promises";
 import { join } from "node:path";
 import {
+  type PlanDocument,
   StartPolicySchema,
   type AgentLaunchConfigSnapshot,
   type ProjectRecord,
@@ -66,7 +67,6 @@ export class TaskService {
     const project = requireProject(state.projects[input.projectId], input.projectId);
     const taskId = `task_${randomUUID().slice(0, 8)}`;
     const artifactDirectory = this.artifacts.getTaskDirectory(taskId);
-    await mkdir(artifactDirectory, { recursive: true });
     const now = new Date().toISOString();
     const task: TaskRecord = {
       id: taskId,
@@ -94,6 +94,11 @@ export class TaskService {
       createdAt: now,
       updatedAt: now,
     };
+    await this.artifacts.write(
+      taskId,
+      "plan.json",
+      `${JSON.stringify(createDefaultPlan(task), null, 2)}\n`,
+    );
     await this.store.mutate((draft) => {
       draft.tasks[taskId] = task;
     });
@@ -135,7 +140,7 @@ export class TaskService {
         `Task ${taskId} is waiting for predecessor ${task.startPolicy.predecessorTaskId} to merge`,
       );
     }
-    const slug = `${task.id}-${slugify(task.title)}`;
+    const slug = slugify(`${task.id}-${task.title}`);
     const workspace = await this.paseo.createWorktreeWorkspace({
       repoPath: project.repoPath,
       paseoProjectId: project.id,
@@ -195,6 +200,96 @@ export class TaskService {
       }
     }
   }
+
+  async clearTasksMissingPlan(): Promise<string[]> {
+    const state = await this.store.read();
+    const missingTaskIds: string[] = [];
+    for (const task of Object.values(state.tasks)) {
+      try {
+        await access(task.planPath);
+      } catch (error) {
+        if (isNodeError(error) && error.code === "ENOENT") {
+          missingTaskIds.push(task.id);
+          continue;
+        }
+        throw error;
+      }
+    }
+    if (missingTaskIds.length === 0) return [];
+
+    const missing = new Set(missingTaskIds);
+    await this.store.mutate((draft) => {
+      for (const taskId of missing) delete draft.tasks[taskId];
+      for (const [jobId, job] of Object.entries(draft.integrationJobs)) {
+        if (missing.has(job.taskId)) delete draft.integrationJobs[jobId];
+      }
+    });
+    await Promise.all(
+      missingTaskIds.map((taskId) => {
+        const directory = state.tasks[taskId]?.artifactDirectory;
+        return directory ? rm(directory, { recursive: true, force: true }) : Promise.resolve();
+      }),
+    );
+    return missingTaskIds;
+  }
+
+  async clearPreReleaseFailedTasks(): Promise<string[]> {
+    const state = await this.store.read();
+    const failedTaskIds = Object.values(state.tasks)
+      .filter((task) => task.workspaceIds.length === 0 && task.lastError)
+      .map((task) => task.id);
+    if (failedTaskIds.length === 0) return [];
+
+    const failed = new Set(failedTaskIds);
+    await this.store.mutate((draft) => {
+      for (const taskId of failed) delete draft.tasks[taskId];
+      for (const [jobId, job] of Object.entries(draft.integrationJobs)) {
+        if (failed.has(job.taskId)) delete draft.integrationJobs[jobId];
+      }
+    });
+    await Promise.all(
+      failedTaskIds.map((taskId) => {
+        const directory = state.tasks[taskId]?.artifactDirectory;
+        return directory ? rm(directory, { recursive: true, force: true }) : Promise.resolve();
+      }),
+    );
+    return failedTaskIds;
+  }
+}
+
+function createDefaultPlan(task: TaskRecord): PlanDocument {
+  return {
+    version: 1,
+    revision: 0,
+    title: task.title,
+    milestones: [
+      {
+        id: "m1-planning",
+        title: "讨论与规划",
+        items: [
+          {
+            id: "m1-define-plan",
+            title: "确认目标并更新执行计划",
+            kind: "execution",
+            status: "in_progress",
+            dependsOn: [],
+            description: "AI 根据老板目标补充 PRD、执行计划和验收方式。",
+          },
+          {
+            id: "m1-boss-acceptance",
+            title: "老板验收",
+            kind: "boss_acceptance",
+            status: "todo",
+            dependsOn: ["m1-define-plan"],
+            description: "AI 到达可验收状态后填写命令、预览或检查说明，并等待老板确认。",
+            commands: [],
+            checks: [],
+            knownLimitations: [],
+          },
+        ],
+      },
+    ],
+  };
 }
 
 function buildInitialPrompt(task: TaskRecord): string {
@@ -237,4 +332,8 @@ function isMerged(
     state.integrationJobs[task.integrationJobId]?.status === "merged" &&
     Boolean(state.integrationJobs[task.integrationJobId]?.mergeCommit)
   );
+}
+
+function isNodeError(error: unknown): error is NodeJS.ErrnoException {
+  return error instanceof Error && "code" in error;
 }

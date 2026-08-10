@@ -8,6 +8,7 @@ import type { HumanBossSnapshot } from "./model";
 import { useHumanBossSnapshot } from "./store";
 import { TaskTable } from "./components/task-table";
 import { TaskDetail } from "./components/task-detail";
+import { getCreateTaskBlockMessage, getCreateTaskBlockReason } from "./create-task-state";
 
 const defaultApi = new HttpHumanBossApi();
 
@@ -55,10 +56,15 @@ function LoadedScreen({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [view, setView] = useState<"table" | "gantt">("table");
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [isCreating, setIsCreating] = useState(false);
   useEffect(() => {
     if (!projectId && snapshot.projects[0]) setProjectId(snapshot.projects[0].id);
     if (selectedId && !snapshot.tasks.some((task) => task.id === selectedId)) setSelectedId(null);
   }, [projectId, selectedId, snapshot.projects, snapshot.tasks]);
+  useEffect(() => {
+    if (actionError) setActionError(null);
+  }, [actionError, projectId, title]);
   const tasks = useMemo(
     () => snapshot.tasks.filter((task) => task.projectId === projectId),
     [projectId, snapshot.tasks],
@@ -66,14 +72,30 @@ function LoadedScreen({
   const task = tasks.find((candidate) => candidate.id === selectedId) ?? tasks[0] ?? null;
   const project = snapshot.projects.find((candidate) => candidate.id === projectId) ?? null;
   const createTask = useCallback(async () => {
-    if (!project || !title.trim()) return;
-    await api.createTask({
-      projectId: project.id,
-      title: title.trim(),
-      startPolicy: { kind: "immediate" },
-    });
-    setTitle("");
-    await reload();
+    const blockReason = getCreateTaskBlockReason({ projectId: project?.id ?? null, title });
+    if (blockReason) {
+      setActionError(getCreateTaskBlockMessage(blockReason));
+      return;
+    }
+    setIsCreating(true);
+    setActionError(null);
+    try {
+      await api.createTask({
+        projectId: project!.id,
+        title: title.trim(),
+        startPolicy: { kind: "immediate" },
+      });
+      setTitle("");
+      await reload();
+    } catch (createError) {
+      setActionError(
+        createError instanceof Error
+          ? createError.message
+          : "创建 Task 失败，请确认 HumanBoss sidecar 正在运行",
+      );
+    } finally {
+      setIsCreating(false);
+    }
   }, [api, project, reload, title]);
   const openWorkspace = useCallback(
     (workspaceId: string) => {
@@ -107,8 +129,12 @@ function LoadedScreen({
           placeholder="输入一个新目标"
           style={styles.input}
         />
-        <Pressable onPress={submitTask} style={styles.primary}>
-          <Text style={styles.primaryText}>＋ 新目标</Text>
+        <Pressable
+          disabled={isCreating}
+          onPress={submitTask}
+          style={[styles.primary, isCreating && styles.primaryDisabled]}
+        >
+          <Text style={styles.primaryText}>{isCreating ? "创建中…" : "＋ 新目标"}</Text>
         </Pressable>
       </View>
       <View style={styles.toolbar}>
@@ -129,6 +155,7 @@ function LoadedScreen({
             <Text style={styles.switchText}>甘特</Text>
           </Pressable>
         </View>
+        {actionError ? <Text style={styles.error}>{actionError}</Text> : null}
         {error ? <Text style={styles.error}>{error}</Text> : null}
       </View>
       {view === "table" ? (
@@ -239,6 +266,7 @@ const styles = StyleSheet.create((theme) => ({
     paddingVertical: 8,
     borderRadius: theme.borderRadius.base,
   },
+  primaryDisabled: { opacity: 0.55 },
   primaryText: { color: theme.colors.accentForeground, fontWeight: theme.fontWeight.medium },
   toolbar: {
     flexDirection: "row",

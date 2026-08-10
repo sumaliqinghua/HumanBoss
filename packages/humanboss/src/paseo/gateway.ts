@@ -32,6 +32,9 @@ export type PaseoRuntimeEvent =
       workspaceId: string;
     }
   | {
+      type: "project_update";
+    }
+  | {
       type: "runtime_event";
     };
 

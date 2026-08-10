@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PaseoDaemonAdapter, type PaseoDaemonDriver } from "./daemon-adapter.js";
+import { mapRuntimeEvent, PaseoDaemonAdapter, type PaseoDaemonDriver } from "./daemon-adapter.js";
 
 describe("PaseoDaemonAdapter startup", () => {
   it("fails with an actionable error when the daemon never completes the handshake", async () => {
@@ -14,6 +14,17 @@ describe("PaseoDaemonAdapter startup", () => {
 
     await expect(adapter.connect()).rejects.toThrow(/Paseo daemon did not respond within 5ms/);
     expect(closeCalls).toBe(1);
+  });
+});
+
+describe("Paseo daemon runtime events", () => {
+  it("preserves project updates so HumanBoss can resync projects", () => {
+    expect(
+      mapRuntimeEvent({
+        type: "project.update",
+        payload: { kind: "remove", projectId: "project-1" },
+      }),
+    ).toEqual({ type: "project_update" });
   });
 });
 

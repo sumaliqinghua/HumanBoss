@@ -41,6 +41,7 @@ import { Shortcut } from "@/components/ui/shortcut";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { HEADER_INNER_HEIGHT, useIsCompactFormFactor } from "@/constants/layout";
 import { useOpenAddProject } from "@/hooks/use-open-add-project";
+import { useLocalDaemonServerId } from "@/hooks/use-is-local-daemon";
 import { useShortcutKeys } from "@/hooks/use-shortcut-keys";
 import { canCreateWorktreeForProjectKind } from "@/projects/host-projects";
 import { useHostFeature } from "@/runtime/host-features";
@@ -77,6 +78,7 @@ import type { ShortcutKey } from "@/utils/format-shortcut";
 import { SidebarAgentListSkeleton } from "./sidebar-agent-list-skeleton";
 import { SidebarCalloutSlot } from "./sidebar-callout-slot";
 import { SidebarWorkspaceList } from "./sidebar-workspace-list";
+import { resolveHumanBossServerId } from "@/humanboss/sidebar-route";
 
 type SidebarTheme = ReturnType<typeof useUnistyles>["theme"];
 
@@ -771,9 +773,18 @@ function DesktopSidebar({
   const isSchedulesActive = pathname.includes("/schedules");
   const isHumanBossActive = pathname.includes("/humanboss");
   const routeServerId = parseServerIdFromPathname(pathname);
+  const activeWorkspaceSelection = useActiveWorkspaceSelection();
+  const localServerId = useLocalDaemonServerId();
+  const hosts = useHosts();
+  const humanBossServerId = resolveHumanBossServerId({
+    routeServerId,
+    activeWorkspaceServerId: activeWorkspaceSelection?.serverId ?? null,
+    localServerId,
+    hosts,
+  });
   const handleHumanBoss = useCallback(() => {
-    if (routeServerId) router.push(buildHostHumanBossRoute(routeServerId));
-  }, [routeServerId]);
+    if (humanBossServerId) router.push(buildHostHumanBossRoute(humanBossServerId));
+  }, [humanBossServerId]);
   const sidebarWidth = usePanelStore((state) => state.sidebarWidth);
   const setSidebarWidth = usePanelStore((state) => state.setSidebarWidth);
   const { width: viewportWidth } = useWindowDimensions();
@@ -891,7 +902,7 @@ function DesktopSidebar({
               testID="sidebar-schedules"
               variant="compact"
             />
-            {routeServerId ? (
+            {humanBossServerId ? (
               <SidebarHeaderRow
                 icon={BriefcaseBusiness}
                 label="HumanBoss"

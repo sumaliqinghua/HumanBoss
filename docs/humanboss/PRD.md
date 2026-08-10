@@ -13,19 +13,19 @@ HumanBoss 不重新实现 Project、Workspace、Worktree、Agent、聊天、终�
 
 ## 2. 已确认的产品原则
 
-| 决策 | V1 规则 |
-| --- | --- |
-| 以 Paseo 为底座 | 尽可能少改 Paseo 原有 Project / Workspace / Agent 模块，方便同步上游更新 |
-| Task 是管理对象 | Task 表示老板想完成的目标，不等于 Workspace，也不等于会话 |
-| Task 支持多个会话 | 一个 Task 可以关联多个 Workspace 和多个 Agent session；HumanBoss 不区分主会话/子会话 |
-| Agent 自主拆分 | 老板不预先指定会话数量，也不为 Plan item 指定 Agent；Agent 可按自己的 skill/rules 开启并行会话 |
-| 默认隔离 | Task 首次执行默认创建独立 Worktree；需要并行写代码时由 Agent 或老板再创建其他 Worktree |
-| 不自动合并 | Worktree 结果默认停下等待老板；只有明确开启自动集成才创建 Integration Agent |
-| Plan 是进度来源 | `plan.json` 是机器解析的计划和验收事实源，Tasks 页面只做投影，不另建 Subtask 数据库 |
-| 验收是 Plan 项 | 老板验收表示为 `boss_acceptance` 类型的 Plan item，AI 到达该项后自行停止并给出验收描述 |
+| 决策               | V1 规则                                                                                                         |
+| ------------------ | --------------------------------------------------------------------------------------------------------------- |
+| 以 Paseo 为底座    | 尽可能少改 Paseo 原有 Project / Workspace / Agent 模块，方便同步上游更新                                        |
+| Task 是管理对象    | Task 表示老板想完成的目标，不等于 Workspace，也不等于会话                                                       |
+| Task 支持多个会话  | 一个 Task 可以关联多个 Workspace 和多个 Agent session；HumanBoss 不区分主会话/子会话                            |
+| Agent 自主拆分     | 老板不预先指定会话数量，也不为 Plan item 指定 Agent；Agent 可按自己的 skill/rules 开启并行会话                  |
+| 默认隔离           | Task 首次执行默认创建独立 Worktree；需要并行写代码时由 Agent 或老板再创建其他 Worktree                          |
+| 不自动合并         | Worktree 结果默认停下等待老板；只有明确开启自动集成才创建 Integration Agent                                     |
+| Plan 是进度来源    | `plan.json` 是机器解析的计划和验收事实源，Tasks 页面只做投影，不另建 Subtask 数据库                             |
+| 验收是 Plan 项     | 老板验收表示为 `boss_acceptance` 类型的 Plan item，AI 到达该项后自行停止并给出验收描述                          |
 | Paseo 负责会话控制 | 停止、继续、打开对话、查看 Workspace/Git/终端使用 Paseo 原有能力；HumanBoss 不实现 Task 级写入锁或 A→B 接管协议 |
-| CLI 可查询 | 为 Agent 和本地脚本提供 HumanBoss CLI Skill，用于查询 Task、Plan、Workspace 和会话 |
-| 不兼容旧实现 | 删除不需要的 Plane、旧 state、ProjectBinding 和 takeover 设计，不做迁移兼容 |
+| CLI 可查询         | 为 Agent 和本地脚本提供 HumanBoss CLI Skill，用于查询 Task、Plan、Workspace 和会话                              |
+| 不兼容旧实现       | 删除不需要的 Plane、旧 state、ProjectBinding 和 takeover 设计，不做迁移兼容                                     |
 
 ## 3. 领域关系
 
@@ -40,12 +40,12 @@ Paseo Project：长期项目根和项目分组
 
 四个概念分别回答不同问题：
 
-| 概念 | 含义 | V1 事实来源 |
-| --- | --- | --- |
-| Project | 这批代码属于哪个长期项目 | Paseo Project Registry |
-| Task | 老板最终要得到什么结果 | HumanBoss TaskRecord |
-| Workspace | Agent 在哪一份代码、哪个分支工作 | Paseo Workspace Registry |
-| Agent session | 哪一次独立对话正在读写某个 Workspace | Paseo Agent runtime |
+| 概念          | 含义                                 | V1 事实来源              |
+| ------------- | ------------------------------------ | ------------------------ |
+| Project       | 这批代码属于哪个长期项目             | Paseo Project Registry   |
+| Task          | 老板最终要得到什么结果               | HumanBoss TaskRecord     |
+| Workspace     | Agent 在哪一份代码、哪个分支工作     | Paseo Workspace Registry |
+| Agent session | 哪一次独立对话正在读写某个 Workspace | Paseo Agent runtime      |
 
 一个 Task 通常只有一个主 Worktree，但可以有多个并行 Worktree。一个 Workspace 可以有多个独立会话；这些会话共享文件和 Git 状态，但不共享聊天上下文。
 
@@ -150,15 +150,15 @@ HumanBoss 负责校验 JSON、计算完成数、识别当前待验收项和展�
 
 Task 状态由 `plan.json` 和 Paseo 运行事实计算，不要求老板手动维护一套状态：
 
-| 条件 | 投影状态 |
-| --- | --- |
-| 没有有效 `plan.json` | `planning` |
-| 有未完成项且有会话运行 | `executing` |
-| 有未完成项但没有会话运行 | `paused_or_waiting` |
-| 下一项为 `waiting_boss` | `reviewable` |
-| 所有执行项和验收项通过 | `completed` |
-| JSON 解析失败或引用失效 | `needs_attention` |
-| 等待前置 Task 合入主线 | `waiting_dependency` |
+| 条件                     | 投影状态             |
+| ------------------------ | -------------------- |
+| 没有有效 `plan.json`     | `planning`           |
+| 有未完成项且有会话运行   | `executing`          |
+| 有未完成项但没有会话运行 | `paused_or_waiting`  |
+| 下一项为 `waiting_boss`  | `reviewable`         |
+| 所有执行项和验收项通过   | `completed`          |
+| JSON 解析失败或引用失效  | `needs_attention`    |
+| 等待前置 Task 合入主线   | `waiting_dependency` |
 
 Tasks 表格显示：Task、Project、阶段、Plan 完成数、待老板验收、关联 Workspace 数量、运行中会话数量、依赖和计划日期。不会显示“当前 writer”“最近由哪个会话更新”等容易制造错误心智模型的字段。
 

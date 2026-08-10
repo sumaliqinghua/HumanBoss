@@ -34,3 +34,39 @@ describe("HumanBoss HTTP origin policy", () => {
     expect(external.status).toBe(403);
   });
 });
+
+describe("HumanBoss HTTP events", () => {
+  let server: HumanBossHttpServer | undefined;
+
+  afterEach(async () => {
+    await server?.close();
+  });
+
+  it("publishes snapshot revisions without requiring any tasks", async () => {
+    server = createHumanBossHttpServer({
+      hostname: "127.0.0.1",
+      port: 0,
+      allowedOrigins: [],
+      store: undefined as never,
+      artifacts: undefined as never,
+      actions: { snapshot: async () => ({ revision: 1, projects: [], tasks: [] }) } as never,
+      snapshot: undefined as never,
+      tasks: undefined as never,
+      plans: undefined as never,
+    });
+    await server.listen();
+
+    const events = await fetch(`${server.url}/api/v1/events`);
+    const reader = events.body?.getReader();
+    expect(reader).toBeDefined();
+
+    const initial = await reader!.read();
+    expect(new TextDecoder().decode(initial.value)).toContain("event: snapshot");
+
+    server.publishSnapshotChanged(2);
+    const update = await reader!.read();
+    expect(new TextDecoder().decode(update.value)).toContain('data: {"revision":2}');
+
+    await reader!.cancel();
+  });
+});

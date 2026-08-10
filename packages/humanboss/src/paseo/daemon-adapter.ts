@@ -372,7 +372,7 @@ function mapAgent(agent: {
   };
 }
 
-function mapRuntimeEvent(event: DaemonEvent): PaseoRuntimeEvent {
+export function mapRuntimeEvent(event: DaemonEvent): PaseoRuntimeEvent {
   if (event.type === "agent_update") {
     return {
       type: "agent_update",
@@ -385,6 +385,9 @@ function mapRuntimeEvent(event: DaemonEvent): PaseoRuntimeEvent {
       type: "workspace_update",
       workspaceId: event.workspaceId,
     };
+  }
+  if (event.type === "project.update") {
+    return { type: "project_update" };
   }
   return { type: "runtime_event" };
 }

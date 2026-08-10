@@ -151,14 +151,14 @@ Plan：3 / 4 完成
 
 ### 状态计算
 
-| Plan | Paseo 会话 | Task 阶段 |
-| --- | --- | --- |
-| 不存在或尚未稳定 | 任意 | `planning` |
-| 有未完成执行项 | 有运行会话 | `executing` |
-| 有未完成执行项 | 无运行会话 | `paused_or_waiting` |
-| 有 `waiting_boss` 项 | 任意 | `reviewable` |
-| 全部执行和验收完成 | 无运行会话 | `completed` |
-| 文件或引用错误 | 任意 | `needs_attention` |
+| Plan                 | Paseo 会话 | Task 阶段           |
+| -------------------- | ---------- | ------------------- |
+| 不存在或尚未稳定     | 任意       | `planning`          |
+| 有未完成执行项       | 有运行会话 | `executing`         |
+| 有未完成执行项       | 无运行会话 | `paused_or_waiting` |
+| 有 `waiting_boss` 项 | 任意       | `reviewable`        |
+| 全部执行和验收完成   | 无运行会话 | `completed`         |
+| 文件或引用错误       | 任意       | `needs_attention`   |
 
 ### 通过条件
 

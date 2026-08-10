@@ -1,12 +1,21 @@
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
-import { PlanDocumentSchema, flattenPlanItems, type PlanDocument, type PlanItemStatus } from "../domain.js";
+import {
+  PlanDocumentSchema,
+  flattenPlanItems,
+  type PlanDocument,
+  type PlanItemStatus,
+} from "../domain.js";
 import { ArtifactService } from "../artifacts/artifact-service.js";
 import { parsePlanDocument } from "../artifacts/plan-parser.js";
 import { HumanBossStore } from "../store.js";
 
 export class PlanRevisionConflictError extends Error {
-  constructor(readonly expected: number, readonly actual: number, readonly plan: PlanDocument) {
+  constructor(
+    readonly expected: number,
+    readonly actual: number,
+    readonly plan: PlanDocument,
+  ) {
     super(`plan.json revision conflict: expected ${expected}, actual ${actual}`);
   }
 }
@@ -40,13 +49,21 @@ export class PlanService {
   ): Promise<PlanDocument> {
     const parsed = await this.read(taskId);
     if (expectedRevision !== undefined && parsed.document.revision !== expectedRevision) {
-      throw new PlanRevisionConflictError(expectedRevision, parsed.document.revision, parsed.document);
+      throw new PlanRevisionConflictError(
+        expectedRevision,
+        parsed.document.revision,
+        parsed.document,
+      );
     }
     const item = flattenPlanItems(parsed.document).find((candidate) => candidate.id === itemId);
     if (!item) throw new Error(`Plan item ${itemId} does not exist in task ${taskId}`);
     item.status = status;
     parsed.document.revision += 1;
-    await this.artifacts.write(taskId, "plan.json", JSON.stringify(parsed.document, null, 2) + "\n");
+    await this.artifacts.write(
+      taskId,
+      "plan.json",
+      JSON.stringify(parsed.document, null, 2) + "\n",
+    );
     return parsed.document;
   }
 }

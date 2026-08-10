@@ -18,11 +18,12 @@ Plane 技术原型保留在历史 commit `c4252c19e`，只作为技术验证记�
 
 ## 文档
 
-| 文档                           | 内容                                                                           |
-| ------------------------------ | ------------------------------------------------------------------------------ |
-| [PRD.md](PRD.md)               | Task、`plan.json`、Paseo Workspace/session 关系和产品边界                       |
-| [V1_PLAN.md](V1_PLAN.md)       | 老板可读里程碑和对应 Agent 执行清单                                             |
-| [V1_RUNBOOK.md](V1_RUNBOOK.md) | Plane 原型的历史验证记录；local-first Runbook 将在 Walking Skeleton 完成后重写 |
+| 文档                                                       | 内容                                                                           |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| [PRD.md](PRD.md)                                           | Task、`plan.json`、Paseo Workspace/session 关系和产品边界                      |
+| [V1_PLAN.md](V1_PLAN.md)                                   | 老板可读里程碑和对应 Agent 执行清单                                            |
+| [V1_RUNBOOK.md](V1_RUNBOOK.md)                             | Plane 原型的历史验证记录；local-first Runbook 将在 Walking Skeleton 完成后重写 |
+| [COMPLEX_AI_TASK_PROTOCOL.md](COMPLEX_AI_TASK_PROTOCOL.md) | 复杂 AI 任务从讨论、PRD、计划、执行、验收到恢复上下文的协作协议                |
 
 ## 固定架构边界
 

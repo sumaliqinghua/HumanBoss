@@ -5,6 +5,10 @@ log.transports.console.level = "info";
 log.initialize({ spyRendererConsole: true });
 
 import { inheritLoginShellEnv } from "./login-shell-env.js";
+import { installBrokenPipeGuard } from "./stdio-broken-pipe.js";
+
+installBrokenPipeGuard(process.stdout);
+installBrokenPipeGuard(process.stderr);
 
 import path from "node:path";
 import { pathToFileURL } from "node:url";

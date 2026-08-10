@@ -66,7 +66,16 @@ export class HttpHumanBossApi implements HumanBossApi {
         ? {}
         : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
     });
-    if (!response.ok) throw new Error(`HumanBoss request failed (${response.status})`);
+    if (!response.ok) {
+      let message = `HumanBoss request failed (${response.status})`;
+      try {
+        const payload = (await response.json()) as { error?: { message?: string } };
+        message = payload.error?.message || message;
+      } catch {
+        // Keep the status-based fallback when the response is not JSON.
+      }
+      throw new Error(message);
+    }
     return response.json() as Promise<T>;
   }
 }
