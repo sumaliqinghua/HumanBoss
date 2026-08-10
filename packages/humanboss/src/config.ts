@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { z } from "zod";
 
-const DEFAULT_ALLOWED_ORIGINS = ["http://localhost:8081", "http://127.0.0.1:8081"];
+const DEFAULT_ALLOWED_ORIGINS = ["paseo://app", "null"];
 
 const EnvironmentSchema = z.object({
   HUMANBOSS_PASEO_URL: z.string().trim().min(1),
@@ -74,10 +74,10 @@ function normalizePaseoWebSocketUrl(value: string): string {
 }
 
 function validateBrowserOrigin(origin: string): string {
-  if (origin === "null") return origin;
+  if (origin === "null" || origin === "paseo://app") return origin;
   const url = new URL(origin);
   if ((url.protocol !== "http:" && url.protocol !== "https:") || url.origin !== origin) {
-    throw new Error("HUMANBOSS_ALLOWED_ORIGINS must contain HTTP origins or null");
+    throw new Error("HUMANBOSS_ALLOWED_ORIGINS must contain HTTP origins, paseo://app, or null");
   }
   return origin;
 }

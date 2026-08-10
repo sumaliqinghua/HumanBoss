@@ -11,7 +11,7 @@ describe("loadHumanBossConfig", () => {
     expect(config.paseo.url).toBe("ws://127.0.0.1:6767/ws");
     expect(config.statePath).toBe("/tmp/paseo-home/humanboss/state.v2.json");
     expect(config.artifactsRoot).toBe("/tmp/paseo-home/humanboss/tasks");
-    expect(config.allowedOrigins).toContain("http://localhost:8081");
+    expect(config.allowedOrigins).toEqual(["paseo://app", "null"]);
   });
 
   it("preserves an explicit Paseo WebSocket path", () => {

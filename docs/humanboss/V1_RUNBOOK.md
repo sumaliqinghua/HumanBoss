@@ -2,7 +2,51 @@
 
 HumanBoss V1 是 Paseo 的本地 Task 控制层，不需要 Plane 地址、Plane Token 或外部账号。
 
-## 启动 sidecar
+## 启动方式
+
+### 验收当前源码界面
+
+已安装的原版 Paseo App 不会自动加载这个 fork 里的 Tasks 页面。验收 HumanBoss 时，需要同时运行源码版 Paseo Desktop 和 sidecar。
+
+首次运行先在仓库根目录生成 Paseo server 构建产物：
+
+```bash
+npm run build:server
+```
+
+如果启动 Desktop 明确报错 `Electron failed to install correctly`，再执行一次：
+
+```bash
+npm rebuild electron
+```
+
+终端 1 启动源码版 Paseo Desktop。它使用隔离的开发 daemon `127.0.0.1:6768`，不会替换已安装 Paseo 的 `6767` daemon：
+
+```bash
+npm run dev:desktop
+```
+
+终端 2 启动 HumanBoss sidecar，并与同一个开发 daemon、同一份开发数据目录连接：
+
+```bash
+cd "/Volumes/Macintosh HD/Users/popgo/proj/React/HumanBoss/HumanBoss"
+
+export PASEO_HOME="$PWD/.dev/paseo-home"
+export HUMANBOSS_PASEO_URL="ws://127.0.0.1:6768"
+npm run dev:humanboss
+```
+
+成功时终端会显示：
+
+```text
+HumanBoss: Paseo connected
+HumanBoss: Paseo projects synced
+HumanBoss listening at http://127.0.0.1:6771
+```
+
+随后在源码版 Paseo 左侧点击 `HumanBoss`。开发数据默认与已安装版隔离；若页面显示“还没有 projects”，先用左下角“添加 project”加入要验收的仓库。
+
+### 只启动 sidecar，连接已安装版 Paseo
 
 先确保 Paseo daemon 已启动，再在仓库根目录执行：
 
@@ -11,6 +55,8 @@ export HUMANBOSS_PASEO_URL="ws://127.0.0.1:6767"
 export HUMANBOSS_LISTEN="127.0.0.1:6771"
 npm run dev:humanboss
 ```
+
+这会读取已安装版 Paseo daemon 的项目和会话数据，但已安装的原版界面仍不会出现本 fork 新增的 HumanBoss 页面。`HUMANBOSS_PASEO_URL` 可以写 daemon 主机地址，sidecar 会自动补全 `/ws`。
 
 如果 Paseo 使用其他端口，只修改 `HUMANBOSS_PASEO_URL`。HumanBoss 状态默认写入 `~/.paseo/humanboss/state.v2.json`；临时验收可以设置 `PASEO_HOME=/tmp/humanboss-smoke`。
 

@@ -2,7 +2,12 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { z } from "zod";
 import type { ArtifactService } from "../artifacts/artifact-service.js";
 import type { HumanBossStore } from "../store.js";
-import { handleApiRoute, sendJson, type HumanBossHttpActions, type RouteContext } from "./routes.js";
+import {
+  handleApiRoute,
+  sendJson,
+  type HumanBossHttpActions,
+  type RouteContext,
+} from "./routes.js";
 import { SseHub } from "./sse-hub.js";
 
 export interface HumanBossHttpServerOptions {
@@ -74,7 +79,7 @@ export class HumanBossHttpServer {
         return;
       }
       const origin = request.headers.origin;
-      if (origin && !this.options.allowedOrigins.includes(origin)) {
+      if (origin && !isAllowedOrigin(origin, this.options.allowedOrigins)) {
         sendJson(response, 403, { error: { code: "forbidden", message: "Forbidden Origin" } });
         return;
       }
@@ -89,10 +94,7 @@ export class HumanBossHttpServer {
       }
       const pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
       if (request.method === "GET" && pathname === "/api/v1/events") {
-        this.sse.add(
-          response,
-          await this.options.actions.snapshot(),
-        );
+        this.sse.add(response, await this.options.actions.snapshot());
         return;
       }
       const handled = await handleApiRoute(request, response, {
@@ -131,4 +133,20 @@ function isLoopbackHost(host: string | undefined): boolean {
   if (!host) return false;
   const hostname = host.startsWith("[") ? host.slice(1, host.indexOf("]")) : host.split(":")[0];
   return hostname === "127.0.0.1" || hostname === "localhost" || hostname === "::1";
+}
+
+function isAllowedOrigin(origin: string, allowedOrigins: string[]): boolean {
+  if (allowedOrigins.includes(origin)) return true;
+  try {
+    const url = new URL(origin);
+    return (
+      (url.protocol === "http:" || url.protocol === "https:") &&
+      (url.hostname === "localhost" ||
+        url.hostname === "127.0.0.1" ||
+        url.hostname === "[::1]" ||
+        url.hostname === "::1")
+    );
+  } catch {
+    return false;
+  }
 }
